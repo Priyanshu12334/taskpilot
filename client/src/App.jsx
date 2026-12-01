@@ -64,7 +64,7 @@ function App() {
   const { user } = useAuth();
 
   return (
-    <Suspense fallback={<Loader message="Loading page..." />}>
+    <Suspense fallback={<Loader message="Loading TaskPilot..." />}>
     <Routes>
       <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Landing />} />
       <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <Register />} />

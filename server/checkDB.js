@@ -20,7 +20,7 @@ async function checkDB() {
     const tasks = await Task.find({}).populate('assignedTo', 'name');
     console.log('\n--- TASKS ---');
     tasks.forEach(t => {
-      console.log(`ID: ${t._id}, Title: ${t.title}, Creator: ${t.user}, AssignedTo: ${t.assignedTo ? t.assignedTo.name : 'Unassigned'}, Status: ${t.status}`);
+      console.log(`ID: ${t._id}, Title: ${t.title}, Creator: ${t.user}, AssignedTo: ${(t.assignedTo || []).map(user => user.name).join(', ') || 'Unassigned'}, Status: ${t.status}`);
     });
 
     process.exit(0);

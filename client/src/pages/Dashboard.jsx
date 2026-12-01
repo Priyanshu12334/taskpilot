@@ -345,9 +345,15 @@ export default function Dashboard() {
   const [loadingTasks, setLoadingTasks] = useState(!cachedTasks);
   const displayTasks = tasks.filter(task => {
     if (user?.role?.toLowerCase() === 'admin') return true;
-    const taskCreatorId = task.user?._id || task.user;
-    const taskAssigneeId = task.assignedTo?._id || task.assignedTo;
-    return taskCreatorId === user?._id || taskAssigneeId === user?._id;
+    const assignedUsers = Array.isArray(task.assignedTo)
+      ? task.assignedTo
+      : task.assignedTo
+        ? [task.assignedTo]
+        : [];
+    const isAssignedToUser = assignedUsers.some(assignee => (
+      (assignee?._id || assignee)?.toString() === user?._id?.toString()
+    ));
+    return isAssignedToUser;
   });
   const [weeklyActivity, setWeeklyActivity] = useState(cachedWeeklyActivity || []);
   const [loadingWeekly, setLoadingWeekly] = useState(!cachedWeeklyActivity);
@@ -357,12 +363,11 @@ export default function Dashboard() {
   const chartTitle = isUserAdmin ? "Weekly Task Activity" : "Weekly Assigned Tasks";
   const tooltipLabel = isUserAdmin ? "Tasks Created" : "Tasks Assigned";
   const emptyStateMessage = isUserAdmin ? "No task activity available" : "No assigned tasks available";
-
   // Form states for creating a new task
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('Pending');
-  const [assignedTo, setAssignedTo] = useState('');
+  const [assignedTo, setAssignedTo] = useState([]);
   const [dueDate, setDueDate] = useState('');
   const [isAddingTask, setIsAddingTask] = useState(false);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
@@ -400,7 +405,7 @@ export default function Dashboard() {
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editStatus, setEditStatus] = useState('');
-  const [editAssignedTo, setEditAssignedTo] = useState('');
+  const [editAssignedTo, setEditAssignedTo] = useState([]);
   const [editDueDate, setEditDueDate] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const updateTaskLock = useRef(false);
@@ -498,19 +503,29 @@ export default function Dashboard() {
       if (!userId) return;
       const updatedUserId = userId.toString();
       const updateAssignedUser = (task) => {
-        const assignedId = task.assignedTo?._id?.toString()
-          || (typeof task.assignedTo === 'string' ? task.assignedTo : '');
-        if (assignedId !== updatedUserId) return task;
+        const updateAssignee = (assignee) => {
+          const assignedId = assignee?._id?.toString()
+            || (typeof assignee === 'string' ? assignee : '');
+          if (assignedId !== updatedUserId) return assignee;
 
-        const currentAssignee = typeof task.assignedTo === 'object' ? task.assignedTo : {};
-        return {
-          ...task,
-          assignedTo: {
+          const currentAssignee = typeof assignee === 'object' && assignee ? assignee : {};
+          return {
             ...currentAssignee,
             _id: updatedUserId,
             name: name || currentAssignee.name,
             profilePhotoUrl: profilePhotoUrl || '',
-          },
+          };
+        };
+        const currentAssignees = Array.isArray(task.assignedTo)
+          ? task.assignedTo
+          : task.assignedTo
+            ? [task.assignedTo]
+            : [];
+        const updatedAssignees = currentAssignees.map(updateAssignee);
+        if (updatedAssignees.every((assignee, index) => assignee === currentAssignees[index])) return task;
+        return {
+          ...task,
+          assignedTo: Array.isArray(task.assignedTo) ? updatedAssignees : updatedAssignees[0],
         };
       };
 
@@ -697,7 +712,7 @@ export default function Dashboard() {
       description: description.trim(),
       status,
       dueDate, // Send due date
-      ...(assignedTo ? { assignedTo } : {})
+      ...(assignedTo.length > 0 ? { assignedTo } : {})
     };
     console.log('[handleAddTask] Sending payload:', payload);
 
@@ -711,7 +726,7 @@ export default function Dashboard() {
       setTitle('');
       setDescription('');
       setStatus('Pending');
-      setAssignedTo('');
+      setAssignedTo([]);
       setDueDate('');
       setTaskCreated(true);
       if (taskCreatedTimer.current) clearTimeout(taskCreatedTimer.current);
@@ -839,7 +854,15 @@ export default function Dashboard() {
     setEditTitle(task.title);
     setEditDescription(task.description || '');
     setEditStatus(task.status);
-    setEditAssignedTo(task.assignedTo?._id || '');
+    const assignedUsers = Array.isArray(task.assignedTo)
+      ? task.assignedTo
+      : task.assignedTo
+        ? [task.assignedTo]
+        : [];
+    setEditAssignedTo(assignedUsers.map(assignee => (
+      assignee?._id?.toString()
+      || (typeof assignee === 'string' ? assignee : assignee?.toString?.())
+    )).filter(Boolean));
     setEditDueDate(task.dueDate ? task.dueDate.split('T')[0] : '');
   };
 
@@ -864,7 +887,7 @@ export default function Dashboard() {
     try {
       // Admin sends full payload; Member only sends status
       const payload = user?.role?.toLowerCase() === 'admin'
-        ? { title: editTitle, description: editDescription, status: editStatus, assignedTo: editAssignedTo || null, dueDate: editDueDate }
+        ? { title: editTitle, description: editDescription, status: editStatus, assignedTo: editAssignedTo, dueDate: editDueDate }
         : { status: editStatus };
 
       console.log('[handleUpdateTask] Sending payload:', payload);
@@ -1327,8 +1350,12 @@ export default function Dashboard() {
                     className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none h-11 lg:min-h-[80px] transition-colors"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      {assignedTo && <UserAvatar user={usersList.find(u => u._id === assignedTo)} />}
-                      <span className="truncate">{usersList.find(u => u._id === assignedTo)?.name || "Unassigned"}</span>
+                      {assignedTo.length > 0 && (
+                        <UserAvatar user={usersList.find(userOption => userOption._id === assignedTo[0]) || { name: 'Unknown user' }} />
+                      )}
+                      <span className="truncate">
+                        {assignedTo.map(id => usersList.find(userOption => userOption._id === id)?.name || 'Unknown user').join(', ') || 'Unassigned'}
+                      </span>
                     </span>
                     <User className={clsx("w-4 h-4 transition-transform", isAssignOpen && "scale-110")} />
                   </button>
@@ -1338,10 +1365,10 @@ export default function Dashboard() {
                       <div className="max-h-48 overflow-y-auto no-scrollbar">
                         <button
                           type="button"
-                          onClick={() => { setAssignedTo(''); setIsAssignOpen(false); }}
+                          onClick={() => { setAssignedTo([]); setIsAssignOpen(false); }}
                           className={clsx(
                             "w-full text-left px-4 py-2.5 text-sm font-medium transition-colors border-b border-slate-700/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                            assignedTo === '' ? "bg-slate-700 text-white" : "text-slate-300"
+                            assignedTo.length === 0 ? "bg-slate-700 text-white" : "text-slate-300"
                           )}
                         >
                           Unassigned
@@ -1355,10 +1382,15 @@ export default function Dashboard() {
                             <button
                               key={u._id}
                               type="button"
-                              onClick={() => { setAssignedTo(u._id); setIsAssignOpen(false); }}
+                              aria-pressed={assignedTo.includes(u._id)}
+                              onClick={() => setAssignedTo(current => (
+                                current.includes(u._id)
+                                  ? current.filter(assigneeId => assigneeId !== u._id)
+                                  : [...current, u._id]
+                              ))}
                               className={clsx(
                                 "flex w-full items-center gap-2.5 text-left px-4 py-2.5 text-sm font-medium transition-colors border-b border-slate-700/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                assignedTo === u._id ? "bg-slate-700 text-white" : "text-slate-300"
+                                assignedTo.includes(u._id) ? "bg-slate-700 text-white" : "text-slate-300"
                               )}
                             >
                               <UserAvatar user={u} />
@@ -1367,6 +1399,13 @@ export default function Dashboard() {
                           ))
                         )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsAssignOpen(false)}
+                        className="w-full border-t border-slate-700 px-4 py-2 text-sm font-semibold text-emerald-400 hover:bg-white/5"
+                      >
+                        Done
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1510,9 +1549,23 @@ export default function Dashboard() {
               ) : (
                 <div className="space-y-3">
                   {displayTasks.map(task => {
-                    const taskAssigneeId = task.assignedTo?._id?.toString()
-                      || (typeof task.assignedTo === 'string' ? task.assignedTo : task.assignedTo?.toString?.());
-                    const taskAssignee = usersList.find(assignedUser => assignedUser._id === taskAssigneeId) || task.assignedTo;
+                    const assignedUsers = Array.isArray(task.assignedTo)
+                      ? task.assignedTo
+                      : task.assignedTo
+                        ? [task.assignedTo]
+                        : [];
+                    const taskAssignees = assignedUsers.map(assignedUser => {
+                      const assigneeId = assignedUser?._id?.toString()
+                        || (typeof assignedUser === 'string' ? assignedUser : assignedUser?.toString?.());
+                      const matchedUser = usersList.find(userOption => userOption._id === assigneeId);
+                      if (matchedUser) return matchedUser;
+                      if (assignedUser && typeof assignedUser === 'object' && assignedUser.name) return assignedUser;
+                      return assigneeId ? { _id: assigneeId, name: 'Unknown user' } : null;
+                    }).filter(Boolean);
+                    const taskAssignee = taskAssignees[0];
+                    const isTaskAssignee = taskAssignees.some(assignee => (
+                      assignee._id?.toString() === user?._id?.toString()
+                    ));
                     const todayDate = new Date();
                     todayDate.setHours(0,0,0,0);
                     const tomorrowDate = new Date(todayDate);
@@ -1636,10 +1689,12 @@ export default function Dashboard() {
                                       }}
                                       className="h-11 w-full flex items-center justify-between gap-2 bg-slate-800 border border-slate-500/50 rounded-lg px-3 text-sm font-medium text-slate-200 outline-none"
                                     >
-                                      <span className="truncate">
-                                        <span className="flex min-w-0 items-center gap-2">
-                                          {editAssignedTo && <UserAvatar user={usersList.find(u => u._id === editAssignedTo) || taskAssignee} size="xs" />}
-                                          <span className="truncate">{usersList.find(u => u._id === editAssignedTo)?.name || (task.assignedTo?._id === editAssignedTo ? taskAssignee?.name : "Unassigned")}</span>
+                                      <span className="flex min-w-0 items-center gap-2">
+                                        {editAssignedTo.length > 0 && (
+                                          <UserAvatar user={usersList.find(userOption => userOption._id === editAssignedTo[0]) || taskAssignee} size="xs" />
+                                        )}
+                                        <span className="truncate">
+                                          {editAssignedTo.map(id => usersList.find(userOption => userOption._id === id)?.name || 'Unknown user').join(', ') || 'Unassigned'}
                                         </span>
                                       </span>
                                       <User className={clsx("w-3.5 h-3.5 transition-transform shrink-0", isEditAssignOpen && "scale-110")} />
@@ -1650,10 +1705,10 @@ export default function Dashboard() {
                                         <div className="max-h-40 overflow-y-auto no-scrollbar">
                                           <button
                                             type="button"
-                                            onClick={() => { setEditAssignedTo(''); setIsEditAssignOpen(false); }}
+                                            onClick={() => { setEditAssignedTo([]); setIsEditAssignOpen(false); }}
                                             className={clsx(
                                               "w-full text-left px-3 py-2 text-xs font-semibold transition-colors border-b border-slate-800/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                              editAssignedTo === '' ? "bg-slate-800 text-white" : "text-slate-400"
+                                              editAssignedTo.length === 0 ? "bg-slate-800 text-white" : "text-slate-400"
                                             )}
                                           >
                                             Unassigned
@@ -1667,10 +1722,15 @@ export default function Dashboard() {
                                               <button
                                                 key={u._id}
                                                 type="button"
-                                                onClick={() => { setEditAssignedTo(u._id); setIsEditAssignOpen(false); }}
+                                                aria-pressed={editAssignedTo.includes(u._id)}
+                                                onClick={() => setEditAssignedTo(current => (
+                                                  current.includes(u._id)
+                                                    ? current.filter(assigneeId => assigneeId !== u._id)
+                                                    : [...current, u._id]
+                                                ))}
                                                 className={clsx(
                                                   "flex w-full items-center gap-2 text-left px-3 py-2 text-xs font-semibold transition-colors border-b border-slate-800/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                                  editAssignedTo === u._id ? "bg-slate-800 text-white" : "text-slate-400"
+                                                  editAssignedTo.includes(u._id) ? "bg-slate-800 text-white" : "text-slate-400"
                                                 )}
                                               >
                                                 <UserAvatar user={u} size="xs" />
@@ -1679,6 +1739,13 @@ export default function Dashboard() {
                                             ))
                                           )}
                                         </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => setIsEditAssignOpen(false)}
+                                          className="w-full border-t border-slate-700 px-3 py-2 text-xs font-semibold text-emerald-400 hover:bg-white/5"
+                                        >
+                                          Done
+                                        </button>
                                       </div>
                                     )}
                                   </div>
@@ -1737,12 +1804,16 @@ export default function Dashboard() {
                                 )}>
                                   {isOverdue ? "Overdue" : task.status}
                                 </span>
-                                {task.assignedTo && (
-                                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full border shrink-0 bg-slate-800 text-slate-100 border-slate-700">
-                                    <UserAvatar user={taskAssignee} size="xs" />
-                                    {taskAssignee?.name || task.assignedTo.name}
-                                  </div>
-                                )}
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-1 text-xs font-medium rounded-full border bg-slate-800 text-slate-100 border-slate-700">
+                                  <span className="text-slate-400 shrink-0">Assigned To:</span>
+                                  {taskAssignees.length > 0 ? taskAssignees.map((assignee, index) => (
+                                    <span key={assignee._id || `${assignee.name}-${index}`} className="inline-flex items-center gap-1 break-words">
+                                      {index > 0 && <span>,</span>}
+                                      <UserAvatar user={assignee} size="xs" />
+                                      <span>{assignee.name || 'Unknown user'}</span>
+                                    </span>
+                                  )) : <span>Unassigned</span>}
+                                </div>
                                 {task.dueDate && (
                                   <div className={clsx(
                                     "flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full border shrink-0",
@@ -1780,7 +1851,7 @@ export default function Dashboard() {
                             )}
                           </div>
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0 cursor-auto">
-                            {(user?.role?.toLowerCase() === 'admin' || (user?.role?.toLowerCase() === 'member' && task.assignedTo?._id === user?._id)) && (
+                            {(user?.role?.toLowerCase() === 'admin' || (user?.role?.toLowerCase() === 'member' && isTaskAssignee)) && (
                               <button
                                 onClick={() => startEditing(task)}
                                 className="h-9 w-9 shrink-0 p-2 text-slate-300 hover:text-white hover:bg-emerald-600 focus-visible:text-white focus-visible:bg-emerald-600 active:bg-emerald-700 rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
@@ -1807,7 +1878,7 @@ export default function Dashboard() {
                             >
                               <History className="w-4 h-4" />
                             </button>
-                            {(user?.role?.toLowerCase() === 'admin' || user?._id === task.assignedTo?._id) && (
+                            {(user?.role?.toLowerCase() === 'admin' || isTaskAssignee) && (
                               <button
                                 onClick={() => fetchChatMessages(task)}
                                 className="h-9 w-9 shrink-0 p-2 text-slate-400 hover:text-slate-100 hover:bg-slate-700/70 active:bg-slate-700 rounded-lg transition-colors duration-150"

@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   LayoutDashboard, ListTodo, MessageSquare, Settings, Users,
-  X, Menu, Lock, HelpCircle
+  X, Menu, Lock, HelpCircle, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 import clsx from 'clsx';
 import NotificationDropdown from './NotificationDropdown';
@@ -20,7 +20,7 @@ const BASE_NAV = [
 const ADMIN_NAV = { label: 'Users', icon: Users, path: '/admin/users' };
 
 // ─── Reusable SidebarItem ────────────────────────────────
-function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, lockedMessage }) {
+function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, lockedMessage, collapsed }) {
   const content = (isActive) => (
     <>
       <div className={clsx(
@@ -29,8 +29,8 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
       )}>
         <Icon className="w-5 h-5 shrink-0" />
       </div>
-      <span className="flex-1 text-[13px] font-medium tracking-wide text-left">{label}</span>
-      {disabled && (
+      <span className={clsx("flex-1 text-[13px] font-medium tracking-wide text-left", collapsed && "hidden")}>{label}</span>
+      {disabled && !collapsed && (
         <div className="bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto">
           <Lock className="w-3.5 h-3.5 text-slate-500" />
         </div>
@@ -45,13 +45,19 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
           type="button"
           onClick={onLockedClick}
           aria-label={`${label} locked: ${lockedMessage}`}
-          className="flex items-center gap-2.5 w-full px-3 py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-all duration-200"
+          title={collapsed ? `${label}: ${lockedMessage}` : undefined}
+          className={clsx(
+            "flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-all duration-200",
+            collapsed ? "justify-center px-1.5" : "gap-2.5 px-3"
+          )}
         >
           {content(false)}
         </button>
-        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-900 text-[11px] text-slate-200 rounded-lg border border-white/10 opacity-0 group-hover/item:opacity-100 pointer-events-none transition-all duration-200 translate-x-2 group-hover/item:translate-x-0 shadow-2xl z-50 backdrop-blur-xl whitespace-nowrap">
-          {lockedMessage}
-        </div>
+        {!collapsed && (
+          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-900 text-[11px] text-slate-200 rounded-lg border border-white/10 opacity-0 group-hover/item:opacity-100 pointer-events-none transition-all duration-200 translate-x-2 group-hover/item:translate-x-0 shadow-2xl z-50 backdrop-blur-xl whitespace-nowrap">
+            {lockedMessage}
+          </div>
+        )}
       </li>
     );
   }
@@ -61,9 +67,11 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
       <NavLink
         to={path}
         onClick={onClick}
+        title={collapsed ? label : undefined}
         className={({ isActive }) =>
           clsx(
-            'group flex items-center gap-2.5 w-full px-3 py-1.5 rounded-xl transition-all duration-200 select-none border-l-1 border-transparent',
+            'group flex items-center w-full py-1.5 rounded-xl transition-all duration-200 select-none border-l-1 border-transparent',
+            collapsed ? 'justify-center px-1.5' : 'gap-2.5 px-3',
             isActive
               ? 'bg-gradient-to-r from-white/5 to-transparent text-white border-l-white/5 shadow-sm'
               : 'text-slate-500 hover:text-white hover:bg-white/5'
@@ -77,29 +85,41 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
 }
 
 // ─── Main Sidebar ────────────────────────────────────────
-const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications }) => (
+const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, collapsed = false, onToggleCollapse }) => (
   <div className="flex flex-col h-full">
     {/* Header / Logo */}
-    <div className="flex items-center justify-between mb-7 px-2">
-      <div className="flex items-center gap-2 group">
+    <div className={clsx("flex items-center justify-between mb-7 px-2", collapsed && "flex-col gap-3 px-0")}>
+      <div className={clsx("flex items-center gap-2 group", collapsed && "justify-center")}>
         <div className="relative">
           <div className="absolute inset-0 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
           <div className="relative w-8 h-8 bg-gradient-to-br from-slate-700 to-slate-700 rounded-3xl flex items-center justify-center shadow-lg shadow-black/50 border border-slate-800/50 transform transition-transform group-hover:scale-105">
             <span className="text-[12px] font-black tracking-widest text-white">T<span className="text-emerald-600">P</span></span>
           </div>
         </div>
-        <div>
+        {!collapsed && <div>
           <h2 className="text-xl tracking-tight text-white">
             Task<span className="font-bold text-emerald-500">Pilot</span>
           </h2>
-        </div>
+        </div>}
       </div>
       
-      <div className="flex items-center gap-2">
+      <div className={clsx("flex items-center gap-2", collapsed && "flex-col")}>
         {showNotifications && ['admin', 'member'].includes(user?.role?.toLowerCase()) && (
-          <div className="hidden sm:block">
+          <div className="hidden sm:block" title={collapsed ? 'Notifications' : undefined}>
             <NotificationDropdown />
           </div>
+        )}
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+          >
+            {collapsed ? <PanelLeftOpen className="h-5 w-6" /> : <PanelLeftClose className="h-5 w-6" />}
+          </button>
         )}
       </div>
     </div>
@@ -118,6 +138,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications }
               <SidebarItem
                 key={item.path}
                 {...item}
+                collapsed={collapsed}
                 disabled={taskLocked || isChatDisabled}
                 lockedMessage={taskLocked ? "Available after admin approval" : isSimpleUser ? "Promote to Member to unlock" : "Admin restricted access"}
                 onClick={() => setOpen(false)}
@@ -135,7 +156,11 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications }
         type="button"
         onClick={() => { setOpen(false); navigate('/settings'); }}
         aria-label="Open profile settings"
-        className="flex w-full items-center gap-2.5 p-1.5 rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+        title={collapsed ? 'Profile settings' : undefined}
+        className={clsx(
+          "flex w-full items-center rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70",
+          collapsed ? "justify-center p-1.5" : "gap-2.5 p-1.5"
+        )}
       >
         <div className="relative">
           <div className={clsx(
@@ -147,12 +172,12 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications }
               : user?.name?.charAt(0).toUpperCase()}
           </div>
         </div>
-        <div className="min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 transition-colors duration-200 group-hover:bg-slate-700/30">
+        {!collapsed && <div className="min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 transition-colors duration-200 group-hover:bg-slate-700/30">
           <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
           <p className={clsx("text-[10px] font-bold uppercase tracking-wider", getRoleDetails(user?.role).textClass)}>
             {getRoleDetails(user?.role).displayLabel}
           </p>
-        </div>
+        </div>}
       </button>
 
     </div>
@@ -163,6 +188,9 @@ export default function Sidebar() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => (
+    typeof window !== 'undefined' && window.localStorage.getItem('taskpilot.sidebar.collapsed') === 'true'
+  ));
   const [isDesktop, setIsDesktop] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches
   ));
@@ -177,6 +205,10 @@ export default function Sidebar() {
     mediaQuery.addEventListener('change', updateViewport);
     return () => mediaQuery.removeEventListener('change', updateViewport);
   }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem('taskpilot.sidebar.collapsed', String(collapsed));
+  }, [collapsed]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -270,8 +302,15 @@ export default function Sidebar() {
       </div>
 
       {/* Desktop Sidebar */}
-      <nav className="hidden sm:flex w-64 shrink-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col sticky top-0 h-screen z-50">
-        <SidebarContent {...contentProps} />
+      <nav className={clsx(
+        'hidden sm:flex shrink-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col sticky top-0 h-screen z-50 transition-[width] duration-200 ease-in-out motion-reduce:transition-none',
+        collapsed ? 'w-20' : 'w-64'
+      )}>
+        <SidebarContent
+          {...contentProps}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed(current => !current)}
+        />
       </nav>
     </>
   );

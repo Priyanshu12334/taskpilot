@@ -3,6 +3,11 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const { getTaskCacheKey, getCache, setCache, clearUserTaskCache } = require('../config/redis');
 
+const normalizeAssigneeIds = (assignedTo) => {
+  const assignees = Array.isArray(assignedTo) ? assignedTo : assignedTo ? [assignedTo] : [];
+  return [...new Set(assignees.filter(Boolean).map(assignee => (assignee?._id || assignee).toString()))];
+};
+
 // Helper to create and emit notification
 const createNotification = async (req, userId, message, type = 'assignment') => {
   try {
@@ -46,12 +51,13 @@ const createTask = async (req, res) => {
     }
 
     // Create task using service layer
+    const assignedToIds = normalizeAssigneeIds(assignedTo);
     const task = await taskService.createTask({
       user: req.user._id,
       title,
       description,
       status: status || 'Pending',
-      assignedTo: assignedTo || null,
+      assignedTo: assignedToIds,
       dueDate,
       activityLog: [{ 
         action: 'Task created', 
@@ -63,18 +69,21 @@ const createTask = async (req, res) => {
 
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
-    if (assignedTo && assignedTo.toString() !== req.user._id.toString()) {
-      await clearUserTaskCache(assignedTo);
-      console.log(`CACHE INVALIDATED: ${assignedTo}`);
+    for (const assignedToId of assignedToIds) {
+      if (assignedToId !== req.user._id.toString()) {
+        await clearUserTaskCache(assignedToId);
+        console.log(`CACHE INVALIDATED: ${assignedToId}`);
+      }
     }
 
     res.status(201).json(task);
 
     // Trigger notification if assigned
-    if (assignedTo && assignedTo.toString() !== req.user._id.toString()) {
+    for (const assignedToId of assignedToIds) {
+      if (assignedToId === req.user._id.toString()) continue;
       await createNotification(
         req,
-        assignedTo,
+        assignedToId,
         `${req.user.name} assigned you a new task: "${title}"`
       );
     }
@@ -96,11 +105,8 @@ const getTasks = async (req, res) => {
     const isAdmin = role === 'admin';
 
     if (!isAdmin) {
-      // Non-admins see tasks they created OR tasks assigned to them
-      query.$or = [
-        { user: req.user._id },
-        { assignedTo: req.user._id }
-      ];
+      // Members can only see tasks assigned to their own account.
+      query.assignedTo = req.user._id;
     }
     // (Admin: no filter → sees all tasks)
 
@@ -144,7 +150,7 @@ const getTasks = async (req, res) => {
     // Use a new cache namespace so prior filter-scoped stats are not served
     // until their old entries expire.
     const baseCacheKey = getTaskCacheKey(req.user._id, req.query);
-    const cacheKey = baseCacheKey ? `${baseCacheKey}:stats-v3` : null;
+    const cacheKey = baseCacheKey ? `${baseCacheKey}:stats-v4` : null;
     if (cacheKey) {
       const cachedData = await getCache(cacheKey);
       if (cachedData) {
@@ -216,15 +222,12 @@ const updateTask = async (req, res) => {
     const userId = req.user._id.toString();
     const userRole = req.user.role?.toLowerCase();
 
-    // assignedTo may be a populated object (has ._id) or a plain ObjectId string
-    const assignedToId = task.assignedTo?._id
-      ? task.assignedTo._id.toString()
-      : task.assignedTo?.toString();
+    const existingAssigneeIds = normalizeAssigneeIds(task.assignedTo);
 
     const isAdmin = userRole === 'admin';
-    const isAssignedUser = assignedToId && assignedToId === userId;
+    const isAssignedUser = existingAssigneeIds.includes(userId);
 
-    console.log(`[updateTask] User: ${req.user.name} | Role: ${userRole} | assignedToId: ${assignedToId} | isAssigned: ${isAssignedUser}`);
+    console.log(`[updateTask] User: ${req.user.name} | Role: ${userRole} | assignedToIds: ${existingAssigneeIds.join(',')} | isAssigned: ${isAssignedUser}`);
 
     if (!isAdmin && !isAssignedUser) {
       return res.status(403).json({
@@ -267,25 +270,29 @@ const updateTask = async (req, res) => {
         addLog(`Due date updated to ${dueDate}`);
       }
       if (assignedTo !== undefined) {
-        const oldAssignedTo = task.assignedTo?.toString();
-        const newAssignedTo = assignedTo || null;
-        
-        if (newAssignedTo !== oldAssignedTo) {
-          let logAction = 'Task unassigned';
-          if (newAssignedTo) {
-            const assignedUser = await User.findById(newAssignedTo);
-            logAction = `Assigned to ${assignedUser ? assignedUser.name : 'Unknown User'}`;
+        const newAssignedIds = normalizeAssigneeIds(assignedTo);
+        const addedAssigneeIds = newAssignedIds.filter(id => !existingAssigneeIds.includes(id));
+        const removedAssigneeIds = existingAssigneeIds.filter(id => !newAssignedIds.includes(id));
+
+        if (addedAssigneeIds.length || removedAssigneeIds.length) {
+          if (!newAssignedIds.length) {
+            addLog('Task unassigned');
+          } else if (addedAssigneeIds.length) {
+            const assignedUsers = await User.find({ _id: { $in: addedAssigneeIds } }).select('name');
+            const assignedNames = assignedUsers.map(assignedUser => assignedUser.name);
+            addLog(`Assigned to ${assignedNames.join(', ') || 'updated users'}`);
+          } else {
+            addLog('Task assignee removed');
           }
-          addLog(logAction);
         }
 
-        task.assignedTo = newAssignedTo;
+        task.assignedTo = newAssignedIds;
 
-        // If assignment changed and not assigning to self
-        if (newAssignedTo && newAssignedTo !== oldAssignedTo && newAssignedTo !== userId) {
+        for (const newAssignedId of addedAssigneeIds) {
+          if (newAssignedId === userId) continue;
           await createNotification(
             req,
-            newAssignedTo,
+            newAssignedId,
             `${req.user.name} assigned you to task: "${task.title}"`
           );
         }
@@ -310,19 +317,12 @@ const updateTask = async (req, res) => {
 
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
-    
-    const newAssignedId = updatedTask.assignedTo 
-      ? (updatedTask.assignedTo._id ? updatedTask.assignedTo._id.toString() : updatedTask.assignedTo.toString())
-      : null;
-
-    if (newAssignedId && newAssignedId !== req.user._id.toString()) {
-      await clearUserTaskCache(newAssignedId);
-      console.log(`CACHE INVALIDATED: ${newAssignedId}`);
-    }
-
-    if (assignedToId && assignedToId !== newAssignedId && assignedToId !== req.user._id.toString()) {
-      await clearUserTaskCache(assignedToId);
-      console.log(`CACHE INVALIDATED: ${assignedToId}`);
+    const updatedAssigneeIds = normalizeAssigneeIds(updatedTask.assignedTo);
+    for (const assignedToId of new Set([...existingAssigneeIds, ...updatedAssigneeIds])) {
+      if (assignedToId !== userId) {
+        await clearUserTaskCache(assignedToId);
+        console.log(`CACHE INVALIDATED: ${assignedToId}`);
+      }
     }
 
     res.status(200).json(updatedTask);
@@ -352,9 +352,11 @@ const deleteTask = async (req, res) => {
     
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
-    if (task.assignedTo && task.assignedTo.toString() !== req.user._id.toString()) {
-      await clearUserTaskCache(task.assignedTo);
-      console.log(`CACHE INVALIDATED: ${task.assignedTo}`);
+    for (const assignedToId of normalizeAssigneeIds(task.assignedTo)) {
+      if (assignedToId !== req.user._id.toString()) {
+        await clearUserTaskCache(assignedToId);
+        console.log(`CACHE INVALIDATED: ${assignedToId}`);
+      }
     }
 
     res.status(200).json({ id: req.params.id, message: 'Task removed' });

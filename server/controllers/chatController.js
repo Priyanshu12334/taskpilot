@@ -19,7 +19,8 @@ const sendMessage = async (req, res) => {
 
     // Permission Check: Admin OR Assigned User
     const isAdmin = req.user.role?.toLowerCase() === 'admin';
-    const isAssigned = task.assignedTo?.toString() === req.user._id.toString();
+    const isAssigned = (Array.isArray(task.assignedTo) ? task.assignedTo : [task.assignedTo])
+      .some(assignee => (assignee?._id || assignee)?.toString() === req.user._id.toString());
 
     if (!isAdmin && !isAssigned) {
       return res.status(403).json({ message: 'Not allowed: You must be an Admin or the assigned user to chat here.' });
@@ -54,7 +55,8 @@ const getMessages = async (req, res) => {
 
     // Permission Check: Admin OR Assigned User
     const isAdmin = req.user.role?.toLowerCase() === 'admin';
-    const isAssigned = task.assignedTo?.toString() === req.user._id.toString();
+    const isAssigned = (Array.isArray(task.assignedTo) ? task.assignedTo : [task.assignedTo])
+      .some(assignee => (assignee?._id || assignee)?.toString() === req.user._id.toString());
 
     if (!isAdmin && !isAssigned) {
       return res.status(403).json({ message: 'Not allowed: Access to this chat is restricted.' });

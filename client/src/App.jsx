@@ -18,6 +18,16 @@ const AccessRestricted = lazy(() => import('./pages/AccessRestricted'));
 const AccountBlocked = lazy(() => import('./pages/AccountBlocked'));
 const ContactUs = lazy(() => import('./pages/ContactUs'));
 
+// Protects public-only routes (/, /login, /register) from flashing for authenticated users
+const PublicOnlyRoute = ({ children }) => {
+  const { isAuthenticated, user } = useAuth();
+  if (isAuthenticated) {
+    if (user?.status === 'blocked') return <Navigate to="/blocked" replace />;
+    return <Navigate to="/dashboard" replace />;
+  }
+  return children;
+};
+
 // Protects routes for authenticated users only
 const PrivateRoute = ({ children }) => {
   const { user } = useAuth();
@@ -78,7 +88,7 @@ const TasksRoute = () => {
 };
 
 function App() {
-  const { user, isInitialLoading, isAuthConfirmed } = useAuth();
+  const { user, isInitialLoading, isAuthenticated } = useAuth();
   const location = useLocation();
   const [showAppLoader, setShowAppLoader] = useState(true);
   const handleAppLoaderComplete = useCallback(() => setShowAppLoader(false), []);
@@ -92,9 +102,9 @@ function App() {
       {!isInitialLoading && (
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>
           <Routes>
-            <Route path="/" element={user && isAuthConfirmed ? <Navigate to="/dashboard" replace /> : <Landing />} />
-            <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <Register />} />
-            <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+            <Route path="/" element={<PublicOnlyRoute><Landing /></PublicOnlyRoute>} />
+            <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
+            <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
 
             {/* Legacy/Deprecated routes - redirect to dashboard */}
             <Route path="/pending" element={<Navigate to="/dashboard" replace />} />
@@ -119,7 +129,7 @@ function App() {
       {showAppLoader && (
         <AppLoader
           isLoading={isInitialLoading}
-          immediate={Boolean(user)}
+          immediate={isAuthenticated}
           onComplete={handleAppLoaderComplete}
         />
       )}

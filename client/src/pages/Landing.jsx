@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
 
 export default function Landing() {
-  const { user, isAuthConfirmed } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [openFaq, setOpenFaq] = useState(null);
 
   // Hide browser scrollbar on landing page while keeping vertical scrolling functional
@@ -45,8 +45,8 @@ export default function Landing() {
     };
   }, []);
 
-  // Redirect only after background auth verification confirms the session.
-  if (user && isAuthConfirmed) {
+  // Redirect authenticated users immediately without rendering landing UI.
+  if (isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
   }
 

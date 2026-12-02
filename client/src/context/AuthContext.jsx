@@ -26,6 +26,7 @@ const readCachedUser = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => readCachedUser());
   const [isAuthConfirmed, setIsAuthConfirmed] = useState(false);
+  const isAuthenticated = Boolean(user?.token);
   const isInitialLoading = false;
   const initialLoadCompleteRef = useRef(false);
   const refreshPromiseRef = useRef(null);
@@ -182,7 +183,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, isInitialLoading, isAuthConfirmed, updateUserData, refreshProfile }}>
+    <AuthContext.Provider value={{ user, setUser, login, logout, isInitialLoading, isAuthConfirmed, isAuthenticated, updateUserData, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

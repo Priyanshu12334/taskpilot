@@ -277,9 +277,10 @@ app.get('/', (req, res) => {
 });
 
 
-// Health check endpoint for UptimeRobot service
+// Health check endpoint for UptimeRobot service and frontend cold-start wake ping
 app.all("/api/health", (req, res) => {
   res.status(200).json({
+    ok: true,
     status: "online",
     message: "TaskPilot backend is running",
   });

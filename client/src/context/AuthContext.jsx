@@ -1,15 +1,46 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import api from '../services/api';
+import api, { isColdStartError } from '../services/api';
 
 const AuthContext = createContext();
 
 export const useAuth = () => useContext(AuthContext);
 
+const readCachedUser = () => {
+  if (typeof window === 'undefined') return null;
+  const storedUser = localStorage.getItem('userInfo');
+  if (!storedUser) return null;
+
+  try {
+    const parsed = JSON.parse(storedUser);
+    if (parsed && parsed.token && (parsed._id || parsed.id)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed session data and clear it below.
+  }
+
+  localStorage.removeItem('userInfo');
+  return null;
+};
+
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [user, setUser] = useState(() => readCachedUser());
+  const [isAuthConfirmed, setIsAuthConfirmed] = useState(false);
+  const isInitialLoading = false;
   const initialLoadCompleteRef = useRef(false);
   const refreshPromiseRef = useRef(null);
+  const coldStartRetryTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (coldStartRetryTimerRef.current) {
+        clearTimeout(coldStartRetryTimerRef.current);
+      }
+    };
+  }, []);
 
   const refreshProfile = useCallback(async () => {
     const storedUser = localStorage.getItem('userInfo');
@@ -20,6 +51,10 @@ export const AuthProvider = ({ children }) => {
       parsed = JSON.parse(storedUser);
     } catch {
       localStorage.removeItem('userInfo');
+      if (isMountedRef.current) {
+        setUser(null);
+        setIsAuthConfirmed(false);
+      }
       return null;
     }
 
@@ -31,7 +66,7 @@ export const AuthProvider = ({ children }) => {
     const request = (async () => {
       try {
         console.log('[AuthContext] 🔄 Syncing profile with backend...');
-        const res = await api.get('/auth/profile');
+        const res = await api.get('/auth/me');
         const latestStoredUser = localStorage.getItem('userInfo');
         if (!latestStoredUser) return null;
 
@@ -40,13 +75,16 @@ export const AuthProvider = ({ children }) => {
 
         const refreshed = { ...latestParsed, ...res.data };
         localStorage.setItem('userInfo', JSON.stringify(refreshed));
-        setUser(current => {
-          const currentKeys = Object.keys(current || {});
-          const refreshedKeys = Object.keys(refreshed);
-          const isUnchanged = currentKeys.length === refreshedKeys.length
-            && refreshedKeys.every(key => Object.is(current?.[key], refreshed[key]));
-          return isUnchanged ? current : refreshed;
-        });
+        if (isMountedRef.current) {
+          setIsAuthConfirmed(true);
+          setUser(current => {
+            const currentKeys = Object.keys(current || {});
+            const refreshedKeys = Object.keys(refreshed);
+            const isUnchanged = currentKeys.length === refreshedKeys.length
+              && refreshedKeys.every(key => Object.is(current?.[key], refreshed[key]));
+            return isUnchanged ? current : refreshed;
+          });
+        }
         return refreshed;
       } catch (err) {
         const currentStoredUser = localStorage.getItem('userInfo');
@@ -60,11 +98,20 @@ export const AuthProvider = ({ children }) => {
         if (currentToken !== parsed.token) return null;
         if (err.response?.status === 401 || err.response?.data?.errorCode === 'ACCOUNT_BLOCKED') {
           console.warn('[AuthContext] 🔒 401/Blocked on profile refresh. Logging out...');
-          setUser(null);
+          if (isMountedRef.current) {
+            setUser(null);
+            setIsAuthConfirmed(false);
+          }
           localStorage.removeItem('userInfo');
           return null;
         }
         console.warn('[AuthContext] Background refresh failed:', err.message);
+        if (isColdStartError(err) && isMountedRef.current && !coldStartRetryTimerRef.current) {
+          coldStartRetryTimerRef.current = setTimeout(() => {
+            coldStartRetryTimerRef.current = null;
+            if (isMountedRef.current) refreshProfile();
+          }, 5000);
+        }
         return null;
       }
     })();
@@ -80,37 +127,12 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    let isMounted = true;
+    initialLoadCompleteRef.current = true;
+    const cachedUser = readCachedUser();
+    if (!cachedUser) return;
 
-    const initializeAuth = async () => {
-      const storedUser = localStorage.getItem('userInfo');
-      if (!storedUser) {
-        initialLoadCompleteRef.current = true;
-        setIsInitialLoading(false);
-        return;
-      }
-
-      try {
-        const parsed = JSON.parse(storedUser);
-        if (parsed && parsed.token) {
-          setUser(parsed);
-          console.log('[AuthContext] 👤 User restored from localStorage:', parsed.name);
-          await refreshProfile();
-        } else {
-          localStorage.removeItem('userInfo');
-        }
-      } catch {
-        localStorage.removeItem('userInfo');
-      } finally {
-        initialLoadCompleteRef.current = true;
-        if (isMounted) setIsInitialLoading(false);
-      }
-    };
-
-    initializeAuth();
-    return () => {
-      isMounted = false;
-    };
+    console.log('[AuthContext] 👤 User restored from localStorage:', cachedUser.name);
+    refreshProfile();
   }, [refreshProfile]);
 
   useEffect(() => {
@@ -131,6 +153,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await api.post('/auth/login', { email, password });
       setUser(response.data);
+      setIsAuthConfirmed(true);
       localStorage.setItem('userInfo', JSON.stringify(response.data));
       return { success: true };
     } catch (error) {
@@ -142,7 +165,12 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    if (coldStartRetryTimerRef.current) {
+      clearTimeout(coldStartRetryTimerRef.current);
+      coldStartRetryTimerRef.current = null;
+    }
     setUser(null);
+    setIsAuthConfirmed(false);
     localStorage.removeItem('userInfo');
   };
 
@@ -154,7 +182,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, isInitialLoading, updateUserData, refreshProfile }}>
+    <AuthContext.Provider value={{ user, setUser, login, logout, isInitialLoading, isAuthConfirmed, updateUserData, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

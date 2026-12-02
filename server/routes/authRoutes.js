@@ -11,5 +11,6 @@ router.post('/logout', logoutUser);
 
 // Protect the profile route so only authenticated users can access it
 router.get('/profile', protect, getUserProfile);
+router.get('/me', protect, getUserProfile);
 
 module.exports = router;

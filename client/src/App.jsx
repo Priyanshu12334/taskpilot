@@ -1,13 +1,14 @@
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLoader from './components/AppLoader';
 import PageLoadingSkeleton from './components/PageLoadingSkeleton';
+import Landing from './pages/Landing';
 import { useAuth } from './context/AuthContext';
+import { wakeServer } from './services/api';
 import { hasTeamChatAccess, isApprovalPending } from './utils/roleUtils';
 
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
-const Landing = lazy(() => import('./pages/Landing'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Chat = lazy(() => import('./pages/Chat'));
@@ -77,17 +78,21 @@ const TasksRoute = () => {
 };
 
 function App() {
-  const { user, isInitialLoading } = useAuth();
+  const { user, isInitialLoading, isAuthConfirmed } = useAuth();
   const location = useLocation();
   const [showAppLoader, setShowAppLoader] = useState(true);
   const handleAppLoaderComplete = useCallback(() => setShowAppLoader(false), []);
 
+  useEffect(() => {
+    wakeServer();
+  }, []);
+
   return (
     <>
-      {!isInitialLoading && !showAppLoader && (
+      {!isInitialLoading && (
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>
           <Routes>
-            <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Landing />} />
+            <Route path="/" element={user && isAuthConfirmed ? <Navigate to="/dashboard" replace /> : <Landing />} />
             <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <Register />} />
             <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
 
@@ -114,6 +119,7 @@ function App() {
       {showAppLoader && (
         <AppLoader
           isLoading={isInitialLoading}
+          immediate={Boolean(user)}
           onComplete={handleAppLoaderComplete}
         />
       )}

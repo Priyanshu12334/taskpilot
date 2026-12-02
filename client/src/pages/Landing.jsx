@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
 
 export default function Landing() {
-  const { user } = useAuth();
+  const { user, isAuthConfirmed } = useAuth();
   const [openFaq, setOpenFaq] = useState(null);
 
   // Hide browser scrollbar on landing page while keeping vertical scrolling functional
@@ -45,8 +45,8 @@ export default function Landing() {
     };
   }, []);
 
-  // Seamlessly redirect to application if they possess existing local storage session
-  if (user) {
+  // Redirect only after background auth verification confirms the session.
+  if (user && isAuthConfirmed) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -94,18 +94,18 @@ export default function Landing() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-900 text-white relative font-sans flex flex-col justify-between no-scrollbar overflow-x-hidden">
+    <div className="min-h-screen bg-slate-900 text-white relative font-sans flex flex-col justify-between no-scrollbar overflow-x-clip">
 
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
-      {/* Navbar Grid Layout */}
-      <div className="max-w-7xl mx-auto w-full">
-        <nav className="relative z-10 bg-slate-900 px-4 sm:px-12 py-4 sm:py-6 flex items-center justify-between border-b border-slate-700">
+      {/* Full-Width Sticky Navbar */}
+      <header className="sticky top-0 inset-x-0 z-50 w-full bg-gradient-to-b from-slate-900 via-slate-900/95 to-slate-900/0 backdrop-blur-sm">
+        <nav className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex items-center justify-between">
           <div className="flex items-center gap-1">
-            <img src="/favicon.svg" alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
-            <h2 className="text-xl sm:text-2xl tracking-tight max-[380px]:hidden">Task<span className="font-bold text-emerald-500">Pilot</span></h2>
+            <img src="/favicon.svg" alt="" aria-hidden="true" className="hidden lg:inline-flex h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+            <h2 className="text-xl font-semibold sm:text-2xl tracking-tight text-white">Task<span className="font-bold text-emerald-500">Pilot</span></h2>
           </div>
           <div className="flex items-center gap-4">
             <Link to="/login" className="text-sm font-medium text-slate-300 hover:text-white transition-colors">
@@ -116,6 +116,10 @@ export default function Landing() {
             </Link>
           </div>
         </nav>
+      </header>
+
+      {/* Page Content Container */}
+      <div className="max-w-7xl mx-auto w-full flex-1">
 
         {/* Minimal High Conversion Hero Section */}
         <main className="relative z-10 flex flex-col items-center justify-center pt-14 sm:pt-20 px-4 sm:px-6 text-center pb-8 sm:pb-12">

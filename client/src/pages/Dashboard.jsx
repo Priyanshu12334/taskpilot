@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, Plus, Edit2, Trash2, Check, Save, User, AlertTriangle, X, History, Clock, RefreshCw, ChevronDown, CheckCircle2, CheckCircle2 as CircleCheck, UserPlus, MessageSquare, Send, LayoutGrid, Calendar, Sparkles, ChevronLeft, ChevronRight, CheckSquare, ListTodo, ArrowRight } from 'lucide-react';
-import api from '../services/api';
+import api, { isColdStartError } from '../services/api';
 import { socket } from '../socket';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
@@ -412,7 +412,7 @@ const NewTaskSkeleton = () => (
 );
 
 export default function Dashboard() {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthConfirmed } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isTasksPage = location.pathname === '/tasks';
@@ -470,6 +470,35 @@ export default function Dashboard() {
   const [weeklyActivity, setWeeklyActivity] = useState(cachedWeeklyActivity || []);
   const [loadingWeekly, setLoadingWeekly] = useState(!cachedWeeklyActivity);
   const [chartError, setChartError] = useState('');
+  const [showColdStartNotice, setShowColdStartNotice] = useState(false);
+  const tasksColdRetryTimerRef = useRef(null);
+  const weeklyColdRetryTimerRef = useRef(null);
+  const isDashboardMountedRef = useRef(true);
+
+  useEffect(() => {
+    isDashboardMountedRef.current = true;
+    return () => {
+      isDashboardMountedRef.current = false;
+      if (tasksColdRetryTimerRef.current) clearTimeout(tasksColdRetryTimerRef.current);
+      if (weeklyColdRetryTimerRef.current) clearTimeout(weeklyColdRetryTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isShowingSkeleton = !isPendingApproval && (
+      isTasksPage ? loadingTasks : (loadingTasks || loadingWeekly)
+    );
+    if (!isShowingSkeleton) {
+      setShowColdStartNotice(false);
+      return undefined;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setShowColdStartNotice(true);
+    }, 8000);
+
+    return () => window.clearTimeout(timerId);
+  }, [isPendingApproval, isTasksPage, loadingTasks, loadingWeekly]);
 
   const isUserAdmin = user?.role?.toLowerCase() === 'admin';
   const chartTitle = isUserAdmin ? "Weekly Task Activity" : "Weekly Assigned Tasks";
@@ -699,7 +728,7 @@ export default function Dashboard() {
       setCurrentPage(1);
       return;
     }
-    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery]);
+    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, user?.role, user?.status]);
     if (
       cachedTasks !== null
       && cachedTasksRequestKey === requestKey
@@ -725,7 +754,7 @@ export default function Dashboard() {
     const { token } = JSON.parse(userInfo || '{}');
     if (!token) return;
 
-    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery]);
+    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, user?.role, user?.status]);
     if (!force && taskRequestRef.current?.key === requestKey) {
       return taskRequestRef.current.promise;
     }
@@ -744,10 +773,15 @@ export default function Dashboard() {
       else setLoadingTasks(true);
     }
 
+    let keepSkeletonForColdStart = false;
     try {
       console.log('[Dashboard] 📋 Fetching tasks...');
       const res = await request;
       if (taskRequestRef.current?.promise !== request) return;
+      if (tasksColdRetryTimerRef.current) {
+        clearTimeout(tasksColdRetryTimerRef.current);
+        tasksColdRetryTimerRef.current = null;
+      }
       setTasks(res.data.tasks);
       setTotalPages(res.data.totalPages);
       setStats(res.data.stats);
@@ -785,10 +819,21 @@ export default function Dashboard() {
       
     } catch (error) {
       console.error("Failed to fetch tasks", error);
+      if (isColdStartError(error) && cachedTasks === null) {
+        keepSkeletonForColdStart = true;
+        if (isDashboardMountedRef.current && !tasksColdRetryTimerRef.current) {
+          tasksColdRetryTimerRef.current = window.setTimeout(() => {
+            tasksColdRetryTimerRef.current = null;
+            if (isDashboardMountedRef.current) fetchTasks(true, silent);
+          }, 5000);
+        }
+      }
     } finally {
       if (taskRequestRef.current?.promise === request) {
         taskRequestRef.current = null;
-        setLoadingTasks(false);
+        if (!keepSkeletonForColdStart) {
+          setLoadingTasks(false);
+        }
         if (!silent) setRefreshingTasks(false);
       }
     }
@@ -809,20 +854,37 @@ export default function Dashboard() {
     const request = api.get('/tasks/weekly-activity');
     weeklyActivityRequestRef.current = request;
 
+    let keepSkeletonForColdStart = false;
     try {
       console.log('[Dashboard] 📈 Fetching weekly activity...');
       const res = await request;
       if (weeklyActivityRequestRef.current !== request) return;
+      if (weeklyColdRetryTimerRef.current) {
+        clearTimeout(weeklyColdRetryTimerRef.current);
+        weeklyColdRetryTimerRef.current = null;
+      }
       setWeeklyActivity(res.data);
       cachedWeeklyActivity = res.data;
       setChartError('');
     } catch (err) {
       console.error("Failed to fetch weekly activity:", err);
-      setChartError("Failed to load task activity chart.");
+      if (isColdStartError(err) && cachedWeeklyActivity === null) {
+        keepSkeletonForColdStart = true;
+        if (isDashboardMountedRef.current && !weeklyColdRetryTimerRef.current) {
+          weeklyColdRetryTimerRef.current = window.setTimeout(() => {
+            weeklyColdRetryTimerRef.current = null;
+            if (isDashboardMountedRef.current) fetchWeeklyActivity(true);
+          }, 5000);
+        }
+      } else {
+        setChartError("Failed to load task activity chart.");
+      }
     } finally {
       if (weeklyActivityRequestRef.current === request) {
         weeklyActivityRequestRef.current = null;
-        setLoadingWeekly(false);
+        if (!keepSkeletonForColdStart) {
+          setLoadingWeekly(false);
+        }
       }
     }
   };
@@ -835,6 +897,19 @@ export default function Dashboard() {
     if (!cachedWeeklyActivity) setLoadingWeekly(true);
     if (user?._id) fetchWeeklyActivity();
   }, [user?._id, user?.role, user?.status, isPendingApproval]);
+
+  useEffect(() => {
+    if (!isAuthConfirmed || isPendingApproval) return;
+    if (loadingTasks && !taskRequestRef.current) {
+      fetchTasks(true);
+    }
+    if (loadingWeekly && !weeklyActivityRequestRef.current) {
+      fetchWeeklyActivity(true);
+    }
+    if (!usersFetchedRef.current && !usersFetchRef.current) {
+      fetchUsers();
+    }
+  }, [isAuthConfirmed, isPendingApproval]);
 
   // 2. Handle Add Task Submit
   const [taskError, setTaskError] = useState('');
@@ -1262,6 +1337,11 @@ export default function Dashboard() {
         ) : (
           <>
             {!isTasksPage && <>
+            {showColdStartNotice && (loadingTasks || loadingWeekly) && (
+              <p className="mb-3 text-xs font-medium text-slate-400">
+                Waking up the server, this can take a moment...
+              </p>
+            )}
             {/* Stats Cards Row */}
             <div className={clsx("grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-y-3 gap-x-3 sm:gap-x-4 mb-12", !loadingTasks && contentFadeClass)}>
           {loadingTasks ? (
@@ -1657,6 +1737,11 @@ export default function Dashboard() {
               
               {loadingTasks ? (
                 <div className="space-y-5">
+                  {showColdStartNotice && (
+                    <p className="text-xs font-medium text-slate-400">
+                      Waking up the server, this can take a moment...
+                    </p>
+                  )}
                   <TaskSkeleton />
                   <TaskSkeleton />
                   <TaskSkeleton />

@@ -279,42 +279,45 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile Top Header */}
-      <div className={clsx(
-        'sm:hidden fixed top-0 left-0 right-0 flex h-16 box-border items-center justify-between gap-2 px-3 border-b transition-colors duration-200',
+      <header className={clsx(
+        'sm:hidden fixed top-0 inset-x-0 w-full transition-colors duration-200',
         open
-          ? 'z-[80] bg-transparent border-transparent'
-          : 'z-40 bg-slate-900 border-slate-800'
+          ? 'z-[80] bg-transparent backdrop-blur-none'
+          : 'z-40 bg-gradient-to-b from-slate-900 via-slate-900/95 to-slate-900/0 backdrop-blur-sm'
       )}>
-        <div className={clsx(
-          "flex min-w-0 items-center transition-opacity duration-200 motion-reduce:transition-none",
-          open ? "pointer-events-none opacity-0" : "opacity-100"
-        )} aria-hidden={open}>
-          <h2 className="whitespace-nowrap text-xl font-semibold tracking-tight text-white">
-            Task<span className="font-bold text-emerald-500">Pilot</span>
-          </h2>
-        </div>
-        <div className="flex items-center gap-2">
-          {['admin', 'member'].includes(user?.role?.toLowerCase()) && (
-            <div className={clsx(open && 'hidden')}>
-              <NotificationDropdown />
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setOpen(current => !current)}
-            aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={open}
-            aria-controls="mobile-navigation-drawer"
-            className="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-300 transition-colors duration-200 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 motion-reduce:transition-none"
-          >
-            {open ? (
-              <X className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
-            ) : (
-              <Menu className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
+        <div className="mx-auto flex h-16 w-full box-border items-center justify-between gap-2 px-4">
+          <div className={clsx(
+            "flex min-w-0 items-center gap-1 transition-opacity duration-200 motion-reduce:transition-none",
+            open ? "pointer-events-none opacity-0" : "opacity-100"
+          )} aria-hidden={open}>
+            <img src="/favicon.svg" alt="" aria-hidden="true" className="hidden lg:inline-flex h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+            <h2 className="whitespace-nowrap text-xl font-semibold tracking-tight text-white">
+              Task<span className="font-bold text-emerald-500">Pilot</span>
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            {['admin', 'member'].includes(user?.role?.toLowerCase()) && (
+              <div className={clsx(open && 'hidden')}>
+                <NotificationDropdown />
+              </div>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setOpen(current => !current)}
+              aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={open}
+              aria-controls="mobile-navigation-drawer"
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-300 transition-colors duration-200 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 motion-reduce:transition-none"
+            >
+              {open ? (
+                <X className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
+              ) : (
+                <Menu className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      </header>
 
       {/* Mobile Backdrop */}
       <div

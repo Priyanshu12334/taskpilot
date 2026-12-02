@@ -282,8 +282,8 @@ export default function Sidebar() {
       <div className={clsx(
         'sm:hidden fixed top-0 left-0 right-0 flex h-16 box-border items-center justify-between gap-2 px-3 border-b transition-colors duration-200',
         open
-          ? 'z-[80] bg-transparent border-transparent backdrop-blur-none'
-          : 'z-40 bg-[#141715]/95 backdrop-blur-md border-white/[0.04]'
+          ? 'z-[80] bg-transparent border-transparent'
+          : 'z-40 bg-slate-900 border-slate-800'
       )}>
         <div className={clsx(
           "flex min-w-0 items-center transition-opacity duration-200 motion-reduce:transition-none",
@@ -320,7 +320,7 @@ export default function Sidebar() {
       <div
         aria-hidden="true"
         className={clsx(
-          'sm:hidden fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px] transition-opacity duration-[250ms] ease-out motion-reduce:transition-none',
+          'sm:hidden fixed inset-0 z-[60] bg-black/60 transition-opacity duration-[250ms] ease-out motion-reduce:transition-none',
           open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
         onClick={() => setOpen(false)}
@@ -328,7 +328,7 @@ export default function Sidebar() {
 
       {/* Mobile Sidebar */}
       <div className={clsx(
-        'sm:hidden fixed inset-y-0 right-0 left-auto z-[70] h-dvh w-[min(20rem,80vw)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-l-2xl bg-[#141715] p-5 shadow-2xl shadow-black/45 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+        'sm:hidden fixed inset-y-0 right-0 left-auto z-[70] h-dvh w-[min(20rem,80vw)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-l-2xl border-r border-slate-800 bg-slate-900 p-5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
         open ? 'translate-x-0' : 'translate-x-full pointer-events-none'
       )}>
         <div

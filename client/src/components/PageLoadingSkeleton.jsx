@@ -205,7 +205,7 @@ export default function PageLoadingSkeleton({ pathname }) {
   const isPublicRoute = pathname === '/' || pathname === '/login' || pathname === '/register';
   if (isPublicRoute) {
     return (
-      <div role="status" aria-label="Loading page" aria-busy="true" className="flex min-h-screen items-center justify-center bg-[#0b0b0b] p-5">
+      <div role="status" aria-label="Loading page" aria-busy="true" className={`flex min-h-screen items-center justify-center p-5 ${pathname === '/' ? 'bg-slate-900' : 'bg-[#0b0b0b]'}`}>
         <div className="w-full max-w-md space-y-6">
           <SkeletonBlock className="mx-auto h-12 w-12 rounded-2xl" />
           <SkeletonBlock className="mx-auto h-8 w-56" />

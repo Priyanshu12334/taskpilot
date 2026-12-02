@@ -102,7 +102,7 @@ export default function Landing() {
 
       {/* Navbar Grid Layout */}
       <div className="max-w-7xl mx-auto w-full">
-        <nav className="relative z-10 px-4 sm:px-12 py-4 sm:py-6 flex items-center justify-between border-b border-slate-700">
+        <nav className="relative z-10 bg-slate-900 px-4 sm:px-12 py-4 sm:py-6 flex items-center justify-between border-b border-slate-700">
           <div className="flex items-center gap-1">
             <img src="/favicon.svg" alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
             <h2 className="text-xl sm:text-2xl tracking-tight max-[380px]:hidden">Task<span className="font-bold text-emerald-500">Pilot</span></h2>

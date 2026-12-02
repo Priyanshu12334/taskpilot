@@ -1,4 +1,5 @@
 const userService = require('../services/userService');
+const { syncChatSocketAccess } = require('../utils/chatAccess');
 const User = require('../models/User');
 const cloudinary = require('../config/cloudinary');
 
@@ -173,9 +174,9 @@ const updatePassword = async (req, res) => {
   }
 };
 
-// @desc    Get all users for dropdown
+// @desc    Get all users for admin management
 // @route   GET /api/user/all
-// @access  Private
+// @access  Admin
 const getAllUsers = async (req, res) => {
   try {
     if (req.query.assignable === 'true' || req.query.role === 'member') {
@@ -222,6 +223,8 @@ const updateUserRole = async (req, res) => {
     if (!updated) {
       return res.status(404).json({ message: 'User not found.' });
     }
+
+    await syncChatSocketAccess(req.app.get('io'), updated);
 
     res.json({ 
       _id: updated._id, 
@@ -297,7 +300,9 @@ const submitContactMessage = async (req, res) => {
           sender: {
             _id: req.user._id,
             name: req.user.name,
-            profilePhotoUrl: req.user.profilePhotoUrl || ''
+            profilePhotoUrl: req.user.profilePhotoUrl || '',
+            role: req.user.role,
+            status: req.user.status
           }
         });
       }
@@ -404,6 +409,8 @@ const updateUserChatAccess = async (req, res) => {
     if (!updated) {
       return res.status(404).json({ message: 'User not found.' });
     }
+
+    await syncChatSocketAccess(req.app.get('io'), updated);
 
     res.json({ _id: updated._id, name: updated.name, email: updated.email, role: updated.role, canAccessChat: updated.canAccessChat });
   } catch (error) {

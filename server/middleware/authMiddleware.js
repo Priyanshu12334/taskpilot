@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { ensurePendingChatJoinedAt, hasTeamChatAccess } = require('../utils/chatAccess');
 
 const protect = async (req, res, next) => {
   let token;
@@ -55,7 +56,7 @@ const admin = (req, res, next) => {
   }
 };
 
-// Middleware to protect task management and team chat from accounts awaiting approval.
+// Middleware to protect task management and task-specific chat pending approval.
 const approved = (req, res, next) => {
   const role = req.user?.role?.toLowerCase();
   const status = req.user?.status?.toLowerCase();
@@ -77,4 +78,21 @@ const approved = (req, res, next) => {
   });
 };
 
-module.exports = { protect, admin, approved };
+const teamChatAccess = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).select('-password');
+    if (!hasTeamChatAccess(user)) {
+      return res.status(403).json({
+        message: 'Team Chat access is available after admin approval.',
+        errorCode: 'CHAT_ACCESS_REQUIRED'
+      });
+    }
+
+    req.user = await ensurePendingChatJoinedAt(user);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = { protect, admin, approved, teamChatAccess };

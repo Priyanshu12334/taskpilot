@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import NotificationDropdown from './NotificationDropdown';
-import { getRoleDetails, isApprovalPending } from '../utils/roleUtils';
+import UserAvatar from './UserAvatar';
+import { getRoleDetails, hasTeamChatAccess, isApprovalPending } from '../utils/roleUtils';
 
 // ─── Nav config ──────────────────────────────────────────
 const BASE_NAV = [
@@ -17,11 +18,12 @@ const BASE_NAV = [
   { label: 'Settings',    icon: Settings,        path: '/settings'    },
   { label: 'Contact Us',  icon: HelpCircle,      path: '/contact'     },
 ];
+const TEAM_NAV = { label: 'Team', icon: Users, path: '/team' };
 const ADMIN_NAV = { label: 'Users', icon: Users, path: '/admin/users' };
 
 // ─── Reusable SidebarItem ────────────────────────────────
-function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, lockedMessage, collapsed }) {
-  const content = (isActive) => (
+function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, approvalLocked = false, lockedMessage, collapsed }) {
+  const content = (isActive, showDisabledIcon = disabled) => (
     <>
       <div className={clsx(
         "w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200 group-hover:scale-110",
@@ -30,13 +32,37 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
         <Icon className="w-5 h-5 shrink-0" />
       </div>
       <span className={clsx("flex-1 text-[13px] font-medium tracking-wide text-left", collapsed && "hidden")}>{label}</span>
-      {disabled && !collapsed && (
+      {showDisabledIcon && !collapsed && (
         <div className="bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto">
           <Lock className="w-3.5 h-3.5 text-slate-500" />
         </div>
       )}
     </>
   );
+
+  if (approvalLocked) {
+    return (
+      <li className="list-none">
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          tabIndex={-1}
+          title="Available after approval"
+          className={clsx(
+            "relative flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-50 cursor-not-allowed pointer-events-none",
+            collapsed ? "justify-center px-1.5" : "gap-2.5 px-3"
+          )}
+        >
+          {content(false, false)}
+          <Lock className={clsx(
+            "h-3.5 w-3.5 shrink-0 text-slate-400",
+            collapsed ? "hidden absolute right-0 bottom-0" : "ml-auto"
+          )} />
+        </button>
+      </li>
+    );
+  }
 
   if (disabled) {
     return (
@@ -85,27 +111,37 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
 }
 
 // ─── Main Sidebar ────────────────────────────────────────
-const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, collapsed = false, onToggleCollapse }) => (
+const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, collapsed = false, mobileDrawer = false, onToggleCollapse }) => (
   <div className="flex flex-col h-full">
     {/* Header / Logo */}
-    <div className={clsx("flex items-center justify-between mb-7 px-2", collapsed && "flex-col gap-3 px-0")}>
-      <div className={clsx("flex items-center gap-2 group", collapsed && "justify-center")}>
-        <div className="relative">
+    <div className={clsx(
+      "mb-7 px-2",
+      collapsed ? "flex flex-col items-center gap-3 px-0" : "flex items-center justify-between"
+    )}>
+      <div className={clsx("flex min-w-0 items-center group", mobileDrawer && "gap-2", collapsed ? "w-full justify-center" : "flex-1")}>
+        <div className={clsx(
+          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none",
+          collapsed || mobileDrawer ? "w-9 opacity-100" : "w-0 opacity-0"
+        )} aria-hidden={!collapsed && !mobileDrawer}>
           <div className="absolute inset-0 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-          <div className="relative w-8 h-8 bg-gradient-to-br from-slate-700 to-slate-700 rounded-3xl flex items-center justify-center shadow-lg shadow-black/50 border border-slate-800/50 transform transition-transform group-hover:scale-105">
-            <span className="text-[12px] font-black tracking-widest text-white">T<span className="text-emerald-600">P</span></span>
-          </div>
+          <img src="/favicon.svg" alt="" className="relative h-9 w-9 rounded-full border border-slate-800/50 object-cover shadow-lg shadow-black/50 transition-transform group-hover:scale-105" />
         </div>
-        {!collapsed && <div>
+        <div
+          aria-hidden={collapsed}
+          className={clsx(
+            "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none",
+            collapsed ? "w-0 opacity-0" : "w-32 opacity-100"
+          )}
+        >
           <h2 className="text-xl tracking-tight text-white">
             Task<span className="font-bold text-emerald-500">Pilot</span>
           </h2>
-        </div>}
+        </div>
       </div>
       
-      <div className={clsx("flex items-center gap-2", collapsed && "flex-col")}>
-        {showNotifications && ['admin', 'member'].includes(user?.role?.toLowerCase()) && (
-          <div className="hidden sm:block" title={collapsed ? 'Notifications' : undefined}>
+      <div className={clsx("flex items-center gap-2", collapsed && "flex-col items-center")}>
+        {!collapsed && showNotifications && ['admin', 'member'].includes(user?.role?.toLowerCase()) && (
+          <div className="hidden sm:block">
             <NotificationDropdown />
           </div>
         )}
@@ -130,19 +166,23 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
         <div className="h-[15px] mb-3" aria-hidden="true" />
         <ul className="space-y-0.5">
           {navItems.map(item => {
-            const isSimpleUser = isApprovalPending(user);
-            const taskLocked = item.path === '/tasks' && isApprovalPending(user);
-            const isChatDisabled = item.requiresChat && (isSimpleUser || (!user?.canAccessChat && user?.role?.toLowerCase() !== 'admin'));
+            const role = user?.role?.toLowerCase();
+            const isPendingUser = role !== 'admin' && isApprovalPending(user);
+            const approvalLocked = item.approvalLocked === true
+              || (isPendingUser && ['/tasks', '/team'].includes(item.path))
+              || (isPendingUser && item.path === '/chat' && !hasTeamChatAccess(user));
+            const isChatDisabled = item.requiresChat && !hasTeamChatAccess(user);
             
             return (
               <SidebarItem
                 key={item.path}
                 {...item}
                 collapsed={collapsed}
-                disabled={taskLocked || isChatDisabled}
-                lockedMessage={taskLocked ? "Available after admin approval" : isSimpleUser ? "Promote to Member to unlock" : "Admin restricted access"}
+                disabled={approvalLocked || isChatDisabled}
+                approvalLocked={approvalLocked}
+                lockedMessage={approvalLocked ? 'Available after approval' : 'Admin restricted access'}
                 onClick={() => setOpen(false)}
-                onLockedClick={taskLocked ? () => { setOpen(false); navigate('/tasks'); } : undefined}
+                onLockedClick={undefined}
               />
             );
           })}
@@ -163,14 +203,12 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
         )}
       >
         <div className="relative">
-          <div className={clsx(
-            'w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shadow-inner overflow-hidden',
-            getRoleDetails(user?.role).sidebarAvatarClass
-          )}>
-            {user?.profilePhotoUrl
-              ? <img src={user.profilePhotoUrl} alt="Profile" className="h-full w-full object-cover" />
-              : user?.name?.charAt(0).toUpperCase()}
-          </div>
+          <UserAvatar
+            user={user}
+            size="md"
+            className="shadow-inner"
+            photoClassName={getRoleDetails(user?.role).sidebarAvatarClass}
+          />
         </div>
         {!collapsed && <div className="min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 transition-colors duration-200 group-hover:bg-slate-700/30">
           <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
@@ -227,9 +265,14 @@ export default function Sidebar() {
   }, [open]);
 
   const role = user?.role?.toLowerCase();
+  const approvalPending = isApprovalPending(user);
   const navItems = role === 'admin'
     ? [...BASE_NAV, ADMIN_NAV]
-    : BASE_NAV;
+    : role === 'member' && !approvalPending
+      ? [...BASE_NAV, TEAM_NAV]
+      : approvalPending
+        ? [...BASE_NAV, { ...TEAM_NAV, approvalLocked: true }]
+        : BASE_NAV;
 
   const contentProps = { user, navItems, setOpen, navigate, showNotifications: isDesktop };
 
@@ -242,11 +285,11 @@ export default function Sidebar() {
           ? 'z-[80] bg-transparent border-transparent backdrop-blur-none'
           : 'z-40 bg-[#141715]/95 backdrop-blur-md border-white/[0.04]'
       )}>
-        <div className={clsx('flex items-center gap-2', open && 'invisible')}>
-          <div className="w-8 h-8 bg-gradient-to-br from-slate-700 to-slate-700 rounded-3xl flex items-center justify-center shadow-lg shadow-black/50 border border-slate-700/30">
-             <span className="text-[12px] font-black tracking-widest text-white">T<span className="text-emerald-600">P</span></span>
-          </div>
-          <h2 className="text-lg text-white tracking-tight">
+        <div className={clsx(
+          "flex min-w-0 items-center transition-opacity duration-200 motion-reduce:transition-none",
+          open ? "pointer-events-none opacity-0" : "opacity-100"
+        )} aria-hidden={open}>
+          <h2 className="whitespace-nowrap text-xl font-semibold tracking-tight text-white">
             Task<span className="font-bold text-emerald-500">Pilot</span>
           </h2>
         </div>
@@ -297,7 +340,7 @@ export default function Sidebar() {
           inert={!open}
           className="h-full"
         >
-        <SidebarContent {...contentProps} />
+        <SidebarContent {...contentProps} mobileDrawer />
         </div>
       </div>
 

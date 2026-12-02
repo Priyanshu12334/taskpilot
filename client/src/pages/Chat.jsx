@@ -11,8 +11,11 @@ import UserAvatar from '../components/UserAvatar';
 // Shared socket instance imported above
 
 // Module-level caches to prevent flashing loading states when returning to Chat
-let cachedForUserId = null;
+const CACHE_STALE_TIME_MS = 60_000;
+let cachedForUserKey = null;
 let cachedMessages = null;
+let cachedMessagesAt = 0;
+const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
 
 const ChatMessageSkeleton = ({ isSelf }) => (
   <div className={clsx("flex flex-col max-w-[75%] animate-pulse-subtle", isSelf ? "ml-auto items-end" : "mr-auto items-start")}>
@@ -31,13 +34,19 @@ const ChatMessageSkeleton = ({ isSelf }) => (
 );
 
 export default function Chat() {
-  const { user, logout } = useAuth();
+  const { user, logout, updateUserData } = useAuth();
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  const updateUserDataRef = useRef(updateUserData);
+  navigateRef.current = navigate;
+  updateUserDataRef.current = updateUserData;
+  const chatCacheUserKey = `${user?._id || ''}:${user?.chatJoinedAt || ''}`;
 
   // Clear user cache if user changes
-  if (cachedForUserId !== user?._id) {
+  if (cachedForUserKey !== chatCacheUserKey) {
     cachedMessages = null;
-    cachedForUserId = user?._id;
+    cachedMessagesAt = 0;
+    cachedForUserKey = chatCacheUserKey;
   }
 
   const messagesEndRef = useRef(null);
@@ -60,18 +69,34 @@ export default function Chat() {
           name: m.name,
           profilePhotoUrl: m.profilePhotoUrl || '',
           role: m.role || '',
+          status: m.status || '',
           text: m.text,
           timestamp: m.createdAt
         }));
         setMessages(history);
         cachedMessages = history;
+        cachedMessagesAt = Date.now();
       } catch (error) {
         console.error("Failed to load chat history", error);
+        if (error.response?.data?.errorCode === 'CHAT_ACCESS_REQUIRED') {
+          cachedMessages = null;
+          cachedMessagesAt = 0;
+          setMessages([]);
+          updateUserDataRef.current({ canAccessChat: false });
+          navigateRef.current('/dashboard', {
+            replace: true,
+            state: { toastMessage: 'Available after admin approval' },
+          });
+        }
       } finally {
         setLoadingMessages(false);
       }
     };
-    fetchMessages();
+    if (!cachedMessages || Date.now() - cachedMessagesAt >= CACHE_STALE_TIME_MS) {
+      fetchMessages();
+    } else {
+      setLoadingMessages(false);
+    }
 
     socket.connect();
 
@@ -79,6 +104,7 @@ export default function Chat() {
       setMessages((prev) => {
         const next = [...prev, messageData];
         cachedMessages = next;
+        cachedMessagesAt = Date.now();
         return next;
       });
     });
@@ -87,6 +113,7 @@ export default function Chat() {
       setMessages((prev) => {
         const next = prev.filter(msg => msg._id !== messageId);
         cachedMessages = next;
+        cachedMessagesAt = Date.now();
         return next;
       });
     });
@@ -99,11 +126,24 @@ export default function Chat() {
       setTypingUser(null);
     });
 
+    const handleChatAccessRevoked = () => {
+      cachedMessages = null;
+      cachedMessagesAt = 0;
+      setMessages([]);
+      updateUserDataRef.current({ canAccessChat: false });
+      navigateRef.current('/dashboard', {
+        replace: true,
+        state: { toastMessage: 'Available after admin approval' },
+      });
+    };
+    socket.on('chatAccessRevoked', handleChatAccessRevoked);
+
     return () => {
       socket.off('receiveMessage');
       socket.off('messageDeleted');
       socket.off('userTyping');
       socket.off('userStopTyping');
+      socket.off('chatAccessRevoked', handleChatAccessRevoked);
       socket.disconnect();
     };
   }, []);
@@ -139,12 +179,7 @@ export default function Chat() {
     e.preventDefault();
     if (!inputMessage.trim()) return;
 
-    const messageData = {
-      userId: user?._id,
-      name: user?.name || 'Anonymous',
-      text: inputMessage,
-      // No longer generating timestamp here, relying strictly on server save 
-    };
+    const messageData = { text: inputMessage };
 
     socket.emit('sendMessage', messageData);
     setInputMessage('');
@@ -189,9 +224,11 @@ export default function Chat() {
         </header>
 
         {/* Chat Area */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 no-scrollbar min-h-0">
+        <div className={clsx('flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 no-scrollbar min-h-0', !loadingMessages && contentFadeClass)}>
           {loadingMessages ? (
             <div className="space-y-4">
+              <ChatMessageSkeleton isSelf={false} />
+              <ChatMessageSkeleton isSelf={true} />
               <ChatMessageSkeleton isSelf={false} />
               <ChatMessageSkeleton isSelf={true} />
               <ChatMessageSkeleton isSelf={false} />
@@ -218,7 +255,7 @@ export default function Chat() {
                   )}
                 >
                   {!isSelf && (
-                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role }} size="xs" />
+                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" />
                   )}
 
                   <div className="flex min-w-0 flex-col">
@@ -247,7 +284,7 @@ export default function Chat() {
 
                       {isSelf && (
                         <button
-                          onClick={() => socket.emit('deleteMessage', { messageId: msg._id, userId: user._id })}
+                          onClick={() => socket.emit('deleteMessage', { messageId: msg._id })}
                           className="absolute top-1.5 right-1 p-1 text-white/50 hover:text-red-400 hover:bg-black/20 rounded-full opacity-100 sm:opacity-0 sm:group-hover/bubble:opacity-100 transition-all duration-150"
                           title="Delete message"
                         >

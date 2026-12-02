@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const { recordChatJoinedAt, syncChatSocketAccess } = require('../utils/chatAccess');
 
 // @desc    Promote a user to member (Full Access)
 // @route   PUT /api/admin/promote-user/:id
@@ -19,7 +20,10 @@ const promoteUser = async (req, res) => {
 
     user.role = 'member';
     user.status = 'active'; // Ensure they are active if they were rejected/blocked
+    user.canAccessChat = true;
+    recordChatJoinedAt(user);
     await user.save();
+    await syncChatSocketAccess(req.app.get('io'), user);
 
     res.json({
       _id: user._id,
@@ -27,6 +31,7 @@ const promoteUser = async (req, res) => {
       email: user.email,
       role: user.role,
       status: user.status,
+      canAccessChat: user.canAccessChat,
       purpose: user.purpose
     });
   } catch (error) {

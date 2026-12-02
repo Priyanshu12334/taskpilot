@@ -15,31 +15,82 @@ import { getRoleDetails } from '../utils/roleUtils';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 
+let cachedInboxForUserId = null;
+let cachedAdminInbox = null;
+
+const InboxSkeletonBlock = ({ className = '' }) => (
+  <div
+    aria-hidden="true"
+    className={`animate-pulse rounded-lg bg-slate-800/60 transition-opacity duration-150 ${className}`}
+  />
+);
+
+function AdminInboxSkeleton() {
+  return (
+    <div role="status" aria-label="Loading support messages" className="space-y-3">
+      {Array.from({ length: 5 }, (_, index) => (
+        <div key={index} aria-hidden="true" className="flex flex-col justify-between gap-4 rounded-xl border border-slate-700/50 bg-slate-800/30 p-4 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="flex items-center gap-2">
+              <InboxSkeletonBlock className="h-9 w-9 shrink-0 rounded-full" />
+              <InboxSkeletonBlock className="h-4 w-36 max-w-full" />
+              <InboxSkeletonBlock className="h-5 w-20" />
+            </div>
+            <InboxSkeletonBlock className="h-4 w-2/3 max-w-full" />
+            <InboxSkeletonBlock className="h-3 w-full max-w-xl" />
+          </div>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
+            <InboxSkeletonBlock className="h-3 w-28" />
+            <InboxSkeletonBlock className="h-8 w-24 rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function ContactUs() {
   const { user } = useAuth();
   const location = useLocation();
   const formRef = useRef(null);
+  const isPendingUser = user?.role?.toLowerCase() === 'pendinguser';
+  const isAdmin = user?.role?.toLowerCase() === 'admin';
+
+  if (cachedInboxForUserId !== user?._id) {
+    cachedInboxForUserId = user?._id;
+    cachedAdminInbox = null;
+  }
 
   // Form State
   const [fullName, setFullName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [queryType, setQueryType] = useState('General Query');
-  const [subject, setSubject] = useState('');
+  const [subject, setSubject] = useState(isPendingUser ? 'Account approval request' : '');
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
 
   // Admin Support Messages Inbox State
-  const [adminMessages, setAdminMessages] = useState([]);
-  const [loadingAdminMsgs, setLoadingAdminMsgs] = useState(false);
+  const [adminMessages, setAdminMessages] = useState(cachedAdminInbox?.messages || []);
+  const [loadingAdminMsgs, setLoadingAdminMsgs] = useState(isAdmin && cachedAdminInbox === null);
   const [adminFilter, setAdminFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalMessages, setTotalMessages] = useState(0);
-  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(cachedAdminInbox?.pages || 1);
+  const [totalMessages, setTotalMessages] = useState(cachedAdminInbox?.total || 0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(cachedAdminInbox?.unreadCount || 0);
+
+  useEffect(() => {
+    if (cachedInboxForUserId !== user?._id || !cachedAdminInbox) return;
+    cachedAdminInbox = {
+      messages: adminMessages,
+      pages: totalPages,
+      total: totalMessages,
+      unreadCount: unreadMessagesCount
+    };
+  }, [adminMessages, totalPages, totalMessages, unreadMessagesCount, user?._id]);
 
   // Selected Message Modal State
   const [selectedMessage, setSelectedMessage] = useState(null);
@@ -47,14 +98,18 @@ export default function ContactUs() {
   const [messageToDelete, setMessageToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const isAdmin = user?.role?.toLowerCase() === 'admin';
-
   useEffect(() => {
     if (user) {
       setFullName(prev => (prev === '' ? user.name || '' : prev));
       setEmail(prev => (prev === '' ? user.email || '' : prev));
     }
   }, [user]);
+
+  useEffect(() => {
+    if (isPendingUser) {
+      setSubject(current => current || 'Account approval request');
+    }
+  }, [isPendingUser]);
 
   // Fetch admin support messages if user is Admin
   useEffect(() => {
@@ -112,8 +167,9 @@ export default function ContactUs() {
   }, [location.state, adminMessages, isAdmin]);
 
   const fetchAdminSupportMessages = async (page = 1, category = 'All', status = 'All', search = '') => {
+    const hasCachedInbox = cachedAdminInbox !== null;
     try {
-      setLoadingAdminMsgs(true);
+      if (!hasCachedInbox) setLoadingAdminMsgs(true);
       const params = {
         page,
         limit: 5,
@@ -123,15 +179,21 @@ export default function ContactUs() {
       };
       const res = await api.get('/user/contact', { params });
       if (res.data.success) {
-        setAdminMessages(res.data.messages || []);
-        setTotalPages(res.data.pages || 1);
-        setTotalMessages(res.data.total || 0);
-        setUnreadMessagesCount(res.data.unreadCount || 0);
+        cachedAdminInbox = {
+          messages: res.data.messages || [],
+          pages: res.data.pages || 1,
+          total: res.data.total || 0,
+          unreadCount: res.data.unreadCount || 0
+        };
+        setAdminMessages(cachedAdminInbox.messages);
+        setTotalPages(cachedAdminInbox.pages);
+        setTotalMessages(cachedAdminInbox.total);
+        setUnreadMessagesCount(cachedAdminInbox.unreadCount);
       }
     } catch (err) {
       console.error('Failed to fetch support messages', err);
     } finally {
-      setLoadingAdminMsgs(false);
+      if (!hasCachedInbox) setLoadingAdminMsgs(false);
     }
   };
 
@@ -472,10 +534,7 @@ export default function ContactUs() {
 
             {/* Compact Message List / Inbox */}
             {loadingAdminMsgs ? (
-              <div className="p-12 text-center text-slate-400 font-medium flex items-center justify-center gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
-                <span>Loading support inbox...</span>
-              </div>
+              <AdminInboxSkeleton />
             ) : adminMessages.length === 0 ? (
               <div className="p-12 text-center border-2 border-dashed border-slate-800 rounded-xl text-slate-400">
                 <Inbox className="w-10 h-10 mx-auto mb-3 opacity-30 text-slate-500" />
@@ -515,7 +574,8 @@ export default function ContactUs() {
                             user={{
                               name: msg.sender?.name || msg.name,
                               profilePhotoUrl: msg.sender?.profilePhotoUrl || msg.profilePhotoUrl,
-                              role: msg.sender?.role || msg.role
+                              role: msg.sender?.role || msg.role,
+                              status: msg.sender?.status || msg.status
                             }}
                             size="sm"
                           />
@@ -780,6 +840,11 @@ export default function ContactUs() {
             <div className="mb-6">
               <h2 className="text-xl font-bold text-white mb-1">Send Us a Message</h2>
               <p className="text-xs text-slate-400 font-medium">Fill in the details below and we'll get back to you.</p>
+              {isPendingUser && (
+                <p className="mt-2 text-xs text-yellow-300">
+                  Message the administrator to speed up your approval.
+                </p>
+              )}
             </div>
 
             {submitted ? (

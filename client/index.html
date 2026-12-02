@@ -4,9 +4,68 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body {
+        background-color: #000;
+        margin: 0;
+      }
+
+      #initial-app-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #000;
+        opacity: 1;
+        transition: opacity 300ms ease;
+      }
+
+      #initial-app-loader.is-hiding {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #initial-app-loader-spinner {
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        border: 2px solid rgba(5, 150, 105, 0.25);
+        border-top-color: #059669;
+        border-radius: 9999px;
+        animation: initial-app-spinner-rotate 800ms linear infinite;
+      }
+
+      @keyframes initial-app-spinner-rotate {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #initial-app-loader {
+          transition: none;
+        }
+
+        #initial-app-loader-spinner {
+          animation: none;
+        }
+      }
+    </style>
     <title>TaskPilot</title>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased min-h-screen">
+  <body class="bg-black text-white antialiased min-h-screen">
+    <div id="initial-app-loader" role="status" aria-label="Loading">
+      <span id="initial-app-loader-spinner" aria-hidden="true"></span>
+    </div>
     <div id="root" class="min-h-screen w-full"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

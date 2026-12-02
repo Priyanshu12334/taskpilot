@@ -23,7 +23,7 @@ const router = express.Router();
 router.put('/update', protect, updateProfile);
 router.put('/password', protect, passwordLimiter, updatePassword);
 router.post('/profile-photo', protect, uploadProfilePhotoFile, handleProfilePhotoUploadError, uploadProfilePhoto);
-router.get('/all', protect, getAllUsers);
+router.get('/all', protect, admin, getAllUsers);
 router.get('/assignable', protect, getAssignableUsers);
 router.post('/contact', protect, contactLimiter, submitContactMessage);
 router.get('/contact', protect, admin, getContactMessages);

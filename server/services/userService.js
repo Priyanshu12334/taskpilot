@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const { recordChatJoinedAt } = require('../utils/chatAccess');
 
 const findUserById = async (id) => {
   // We explicitly select +password in case we need it for old password verification
@@ -30,7 +31,11 @@ const getAssignableUsers = async () => {
 const updateUserRole = async (userId, role) => {
   const user = await User.findById(userId);
   if (!user) return null;
+  const previousRole = user.role?.toLowerCase();
   user.role = role;
+  if (previousRole !== 'member' && role?.toLowerCase() === 'member') {
+    recordChatJoinedAt(user);
+  }
   return await user.save();
 };
 
@@ -38,6 +43,9 @@ const updateUserChatAccess = async (userId, canAccessChat) => {
   const user = await User.findById(userId);
   if (!user) return null;
   user.canAccessChat = canAccessChat;
+  if (canAccessChat && !['admin', 'member'].includes(user.role?.toLowerCase())) {
+    recordChatJoinedAt(user);
+  }
   return await user.save();
 };
 
@@ -71,7 +79,7 @@ const getContactMessages = async (filter = {}, page = 1, limit = 10, search = ''
   const unreadCount = await ContactMessage.countDocuments({ isRead: false });
 
   const messages = await ContactMessage.find(matchQuery)
-    .populate('sender', 'name email role profilePhotoUrl')
+    .populate('sender', 'name email role status profilePhotoUrl')
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(limit);
@@ -91,7 +99,7 @@ const markContactMessageRead = async (messageId) => {
     messageId,
     { $set: { isRead: true } },
     { new: true }
-  ).populate('sender', 'name email role profilePhotoUrl');
+  ).populate('sender', 'name email role status profilePhotoUrl');
 };
 
 const markContactMessageResolved = async (messageId, status = 'resolved') => {
@@ -100,7 +108,7 @@ const markContactMessageResolved = async (messageId, status = 'resolved') => {
     messageId,
     { $set: { status } },
     { new: true }
-  ).populate('sender', 'name email role profilePhotoUrl');
+  ).populate('sender', 'name email role status profilePhotoUrl');
 };
 
 const deleteContactMessage = async (messageId) => {

@@ -1,13 +1,14 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  Loader2, Shield, ShieldOff, Users, CheckCircle2,
-  AlertCircle, Search, X, MessageSquare, ToggleLeft, ToggleRight,
-  Clock, Trash2, Check, XCircle, ChevronLeft, ChevronRight
+  Loader2, Shield, ShieldOff, Users, CheckCircle2, ArrowUpCircle,
+  AlertCircle, Search, X, MessageSquare,
+  Clock, Trash2, XCircle, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
+import UserAvatar, { getRoleStyle } from '../components/UserAvatar';
 import { getRoleDetails } from '../utils/roleUtils';
 
 // ─── Toast ───────────────────────────────────────────────
@@ -19,7 +20,6 @@ function Toast({ toasts, removeToast }) {
           key={t.id}
           className={clsx(
             'flex items-start gap-3 px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium',
-            'animate-[slideIn_0.25s_ease-out]',
             t.type === 'success'
               ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200 backdrop-blur'
               : 'bg-red-950/90 border-red-500/40 text-red-200 backdrop-blur'
@@ -30,7 +30,7 @@ function Toast({ toasts, removeToast }) {
             : <AlertCircle   className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
           }
           <span className="flex-1 leading-snug">{t.message}</span>
-          <button onClick={() => removeToast(t.id)} className="opacity-50 hover:opacity-100 transition shrink-0">
+          <button onClick={() => removeToast(t.id)} className="opacity-50 shrink-0">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -43,20 +43,22 @@ function Toast({ toasts, removeToast }) {
 
 // ─── Status Badge ────────────────────────────────────────
 function StatusBadge({ status, role }) {
-  const isBlocked = status === 'blocked';
+  const normalizedStatus = status?.toLowerCase();
+  const isBlocked = normalizedStatus === 'blocked';
   const r = (role || '').toLowerCase();
-  const isPending = !isBlocked && (status === 'pending' || r === 'simpleuser' || r === 'pending' || r === 'pendinguser');
+  const isPending = !isBlocked && (normalizedStatus === 'pending' || r === 'simpleuser' || r === 'pending' || r === 'pendinguser');
+  const label = isBlocked ? 'Blocked' : isPending ? 'Pending' : 'Active';
 
   return (
     <span className={clsx(
-      'inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md border uppercase tracking-tighter',
-      isBlocked
-        ? 'bg-red-500/10 text-red-400 border-red-500/20'
-        : isPending
-        ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-        : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+      'inline-flex items-center gap-1.5 text-xs',
+      isBlocked ? 'text-red-400' : isPending ? 'text-amber-400' : 'text-emerald-400'
     )}>
-      {isBlocked ? (status || 'blocked') : isPending ? 'PENDING' : (status || 'active')}
+      <span className={clsx(
+        'h-1.5 w-1.5 rounded-full',
+        isBlocked ? 'bg-red-400' : isPending ? 'bg-amber-400' : 'bg-emerald-400'
+      )} aria-hidden="true" />
+      {label}
     </span>
   );
 }
@@ -64,12 +66,17 @@ function StatusBadge({ status, role }) {
 // ─── Role Badge ──────────────────────────────────────────
 function RoleBadge({ role }) {
   const details = getRoleDetails(role);
+  const roleStyle = getRoleStyle(role);
+  // Preserve actual blue here because the global Tailwind palette maps blue to green.
+  const badgeStyle = roleStyle === 'bg-blue-600 border border-blue-400 text-white'
+    ? { backgroundColor: '#2563eb', borderColor: '#60a5fa' }
+    : undefined;
 
   return (
     <span className={clsx(
-      'inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border',
-      details.pillClass
-    )}>
+      'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full',
+      roleStyle
+    )} style={badgeStyle}>
       {details.key === 'admin' ? <Shield className="w-3 h-3" /> : details.key === 'pending' ? <Clock className="w-3 h-3" /> : <Users className="w-3 h-3" />}
       {role?.toLowerCase() === 'simpleuser' ? 'pendingUser' : role}
     </span>
@@ -77,62 +84,65 @@ function RoleBadge({ role }) {
 }
 
 // Module-level caches to prevent flashing loading states when returning to User Management
+const CACHE_STALE_TIME_MS = 60_000;
 let cachedForUserId = null;
 let cachedUsers = null;
 let cachedAdminStats = null;
+let cachedUsersAt = 0;
+let cachedAdminStatsAt = 0;
+const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
 
 const AdminStatsSkeletonCard = () => (
-  <div className="bg-slate-800/50 border border-slate-700/40 p-4 rounded-2xl shimmer-wrapper animate-pulse-subtle min-h-[92px]">
-    <div className="h-7 w-12 bg-slate-700/50 rounded mb-2"></div>
-    <div className="h-3.5 w-24 bg-slate-700/50 rounded"></div>
+  <div className="bg-slate-800/50 border border-slate-700/40 p-4 rounded-2xl min-h-[92px]">
+    <div className="h-7 w-12 animate-pulse rounded-lg bg-slate-800/60 mb-2"></div>
+    <div className="h-3.5 w-24 animate-pulse rounded-lg bg-slate-800/60"></div>
   </div>
 );
 
 const UserRowSkeleton = () => (
-  <tr className="animate-pulse-subtle border-b border-slate-700/30">
-    <td className="px-4 py-3">
-      <div className="h-4 w-4 bg-slate-800 rounded"></div>
+  <tr className="border-b border-slate-700/30">
+    <td className="px-4 py-2.5">
+      <div className="h-4 w-4 animate-pulse rounded-lg bg-slate-800/60"></div>
     </td>
-    <td className="px-4 py-3">
+    <td className="px-4 py-2.5">
       <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-[14px] bg-slate-800 shrink-0"></div>
+        <div className="w-11 h-11 animate-pulse rounded-full bg-slate-800/60 shrink-0"></div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="h-4 w-24 bg-slate-800 rounded"></div>
-          <div className="h-3.5 w-40 bg-slate-800 rounded"></div>
-          <div className="h-5 w-48 bg-slate-800 rounded-lg"></div>
+          <div className="h-4 w-24 animate-pulse rounded-lg bg-slate-800/60"></div>
+          <div className="h-3.5 w-40 animate-pulse rounded-lg bg-slate-800/60"></div>
         </div>
       </div>
     </td>
-    <td className="px-4 py-3">
-      <div className="flex flex-col gap-1.5 items-start">
-        <div className="h-5 w-16 bg-slate-800 rounded-full"></div>
-        <div className="h-4.5 w-12 bg-slate-800 rounded-md"></div>
+    <td className="px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <div className="h-5 w-16 animate-pulse rounded-full bg-slate-800/60"></div>
+        <div className="h-4.5 w-12 animate-pulse rounded-lg bg-slate-800/60"></div>
       </div>
     </td>
-    <td className="px-4 py-3">
+    <td className="px-4 py-2.5">
       <div className="flex items-center justify-end gap-2">
-        <div className="h-8 w-24 bg-slate-800 rounded-xl"></div>
-        <div className="h-6 w-px bg-slate-700/50"></div>
-        <div className="h-8 w-32 bg-slate-800 rounded-xl"></div>
+        <div className="h-9 w-24 animate-pulse rounded-lg bg-slate-800/60"></div>
+        <div className="h-9 w-28 animate-pulse rounded-lg bg-slate-800/60"></div>
       </div>
     </td>
   </tr>
 );
 
 const UserCardSkeleton = () => (
-  <div className="bg-slate-800/30 border border-slate-700/40 rounded-2xl p-4 space-y-3 shadow-md animate-pulse-subtle">
-    <div className="flex items-center gap-4">
-      <div className="w-12 h-12 rounded-2xl bg-slate-800 shrink-0"></div>
+  <div className="bg-slate-800/30 border border-slate-700/40 rounded-2xl p-4 space-y-3 shadow-md">
+    <div className="flex items-center gap-3">
+      <div className="w-12 h-12 animate-pulse rounded-full bg-slate-800/60 shrink-0"></div>
       <div className="min-w-0 flex-1 space-y-2">
-        <div className="h-4 w-24 bg-slate-800 rounded"></div>
-        <div className="h-3 w-40 bg-slate-800 rounded"></div>
-        <div className="h-3 w-48 bg-slate-800 rounded"></div>
+        <div className="h-4 w-24 animate-pulse rounded-lg bg-slate-800/60"></div>
+        <div className="h-3 w-40 animate-pulse rounded-lg bg-slate-800/60"></div>
       </div>
-      <div className="h-5 w-16 bg-slate-800 rounded-full"></div>
     </div>
-    <div className="pt-4 border-t border-slate-700/50 flex flex-col gap-2.5">
-      <div className="h-8 w-full bg-slate-800 rounded-xl"></div>
-      <div className="h-8 w-full bg-slate-800 rounded-xl"></div>
+    <div className="flex items-center gap-2">
+      <div className="h-5 w-16 animate-pulse rounded-full bg-slate-800/60"></div>
+      <div className="h-4 w-12 animate-pulse rounded-lg bg-slate-800/60"></div>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <div className="h-8 w-full animate-pulse rounded-lg bg-slate-800/60"></div>
     </div>
   </div>
 );
@@ -145,6 +155,8 @@ export default function AdminUsers() {
   if (cachedForUserId !== user?._id) {
     cachedUsers = null;
     cachedAdminStats = null;
+    cachedUsersAt = 0;
+    cachedAdminStatsAt = 0;
     cachedForUserId = user?._id;
   }
 
@@ -162,41 +174,65 @@ export default function AdminUsers() {
     members: 0,
     admins: 0
   });
+  const [loadingStats, setLoadingStats] = useState(cachedAdminStats === null);
+  const isStatsLoading = loadingStats && cachedAdminStats === null;
+  const toastTimers = useRef(new Map());
 
   useEffect(() => { 
     if (user?.role?.toLowerCase() === 'admin') {
-      fetchUsers(); 
-      fetchStats();
+      if (cachedUsers === null || Date.now() - cachedUsersAt >= CACHE_STALE_TIME_MS) {
+        fetchUsers(false, cachedUsers !== null);
+      }
+      if (cachedAdminStats === null || Date.now() - cachedAdminStatsAt >= CACHE_STALE_TIME_MS) fetchStats();
     }
   }, [user?._id]);
+
+  useEffect(() => () => {
+    toastTimers.current.forEach(timer => window.clearTimeout(timer));
+    toastTimers.current.clear();
+  }, []);
 
   // ── Toast helpers ──
   const addToast = useCallback((message, type = 'success') => {
     const id = Date.now();
     setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4500);
+    const timer = window.setTimeout(() => {
+      toastTimers.current.delete(id);
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4500);
+    toastTimers.current.set(id, timer);
   }, []);
-  const removeToast = useCallback(id =>
-    setToasts(prev => prev.filter(t => t.id !== id)), []);
+  const removeToast = useCallback(id => {
+    const timer = toastTimers.current.get(id);
+    if (timer) window.clearTimeout(timer);
+    toastTimers.current.delete(id);
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
 
   // ── Fetch users ──
-  const fetchUsers = async (isRefresh = false) => {
+  const fetchUsers = async (isRefresh = false, silent = false) => {
     const userInfo = localStorage.getItem('userInfo');
     if (!user || user.role?.toLowerCase() !== 'admin' || !userInfo) return;
     const { token } = JSON.parse(userInfo || '{}');
     if (!token) return;
 
-    if (isRefresh) setRefreshing(true); else setLoading(true);
+    if (!silent) {
+      if (isRefresh || cachedUsers !== null || users.length > 0) setRefreshing(true);
+      else setLoading(true);
+    }
     try {
       console.log('[AdminUsers] 👥 Fetching user list...');
       const res = await api.get('/user/all');
       setUsers(res.data);
       cachedUsers = res.data;
+      cachedUsersAt = Date.now();
     } catch {
       addToast('Failed to load users. Please try again.', 'error');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -206,13 +242,18 @@ export default function AdminUsers() {
     const { token } = JSON.parse(userInfo || '{}');
     if (!token) return;
 
+    const hasCachedStats = cachedAdminStats !== null;
+    if (!hasCachedStats) setLoadingStats(true);
     try {
       console.log('[AdminUsers] 📊 Fetching admin stats...');
       const res = await api.get('/admin/stats');
       setStats(res.data);
       cachedAdminStats = res.data;
+      cachedAdminStatsAt = Date.now();
     } catch (err) {
       console.error("Failed to fetch stats", err);
+    } finally {
+      if (!hasCachedStats) setLoadingStats(false);
     }
   };
 
@@ -222,7 +263,12 @@ export default function AdminUsers() {
     try {
       const res = await api.put(`/admin/promote-user/${targetUser._id}`);
       setUsers(prev => {
-        const next = prev.map(u => u._id === res.data._id ? { ...u, role: res.data.role, status: res.data.status } : u);
+        const next = prev.map(u => u._id === res.data._id ? {
+          ...u,
+          role: res.data.role,
+          status: res.data.status,
+          canAccessChat: res.data.canAccessChat
+        } : u);
         cachedUsers = next;
         return next;
       });
@@ -340,7 +386,7 @@ export default function AdminUsers() {
   });
 
   // ── Pagination (Max 5 users per page) ──
-  const USERS_PER_PAGE = 5;
+  const USERS_PER_PAGE = 10;
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -376,7 +422,6 @@ export default function AdminUsers() {
     const isSelf     = u._id === user?._id;
     const r          = u.role?.toLowerCase();
     const isAdmin    = r === 'admin';
-    const isMember   = r === 'member';
     const isSimple   = r === 'simpleuser' || r === 'pending';
     const isBlocked  = u.status === 'blocked';
     const isLoading  = !!rowLoading[u._id];
@@ -385,16 +430,11 @@ export default function AdminUsers() {
       <span className="text-xs italic text-slate-600 cursor-not-allowed">Your account</span>
     );
 
-    if (isLoading) return (
-      <div className="flex items-center gap-2 text-slate-400 text-xs">
-        <Loader2 className="w-4 h-4 animate-spin text-emerald-500" /> Processing...
-      </div>
-    );
-
     if (isBlocked) return (
       <button
+        disabled={isLoading}
         onClick={() => handleUnblock(u)}
-        className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-800 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/10 transition-all active:scale-95 shadow-lg shadow-emerald-500/5 whitespace-nowrap"
+        className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-800 text-emerald-400 border border-emerald-500/20 shadow-lg shadow-emerald-500/5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <CheckCircle2 className="w-3.5 h-3.5" />
         Restore Access
@@ -402,19 +442,21 @@ export default function AdminUsers() {
     );
 
     if (isSimple) return (
-      <div className="flex gap-2 w-full sm:w-auto">
+      <div className="flex flex-wrap gap-2 w-full sm:w-auto">
         <button
+          disabled={isLoading}
           onClick={() => handlePromote(u)}
-          className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-500 text-white hover:bg-emerald-400 active:scale-95 transition-all shadow-lg shadow-emerald-500/20"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-3 text-sm font-medium text-emerald-400 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <Check className="w-3.5 h-3.5" />
+          <ArrowUpCircle className="h-4 w-4" />
           Promote to Member
         </button>
         <button
+          disabled={isLoading}
           onClick={() => handleBlock(u)}
-          className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-slate-800 text-red-400 border border-red-500/20 hover:bg-red-500/10 transition-all active:scale-95"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-3 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <XCircle className="w-3.5 h-3.5" />
+          <XCircle className="h-4 w-4" />
           Block User
         </button>
       </div>
@@ -422,27 +464,31 @@ export default function AdminUsers() {
 
     return isAdmin ? (
       <button
+        disabled={isLoading}
         onClick={() => requestRoleChange(u, 'Member')}
-        className="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 active:scale-95 transition-all"
+        className="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <ShieldOff className="w-3.5 h-3.5 shrink-0" />
         Demote Admin
       </button>
     ) : (
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
+          disabled={isLoading}
           onClick={() => requestRoleChange(u, 'Admin')}
-          className="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600/10 text-blue-400 border border-blue-500/20 hover:bg-blue-600/20 active:scale-95 transition-all"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-3 text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <Shield className="w-3.5 h-3.5 shrink-0" />
+          <Shield className="h-4 w-4 shrink-0" />
           Make Admin
         </button>
         <button
+          disabled={isLoading}
           onClick={() => handleBlock(u)}
-          className="p-2 text-red-400 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 hover:text-red-300 rounded-xl transition-all active:scale-95"
-          title="Block User"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-3 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          title="Block user"
         >
-          <XCircle className="w-4 h-4" />
+          <XCircle className="h-4 w-4" />
+          Block User
         </button>
       </div>
     );
@@ -458,22 +504,15 @@ export default function AdminUsers() {
 
     if (isSelf || isAdmin || isPending || isRejected || isBlocked) return null; // Admins always have access, pending/rejected/blocked cannot chat yet
 
-    if (isLoading) return null;
-
     return (
       <button
+        disabled={isLoading}
         onClick={() => handleToggleChat(u)}
-        className={clsx(
-          "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all border active:scale-95",
-          u.canAccessChat 
-            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
-            : "bg-slate-700/40 text-slate-400 border-slate-600/50 hover:bg-slate-700/60"
-        )}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-3 text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         title={u.canAccessChat ? "Revoke chat access" : "Allow chat access"}
       >
-        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+        <MessageSquare className="h-4 w-4 shrink-0" />
         {u.canAccessChat ? "Revoke Chat" : "Allow Chat"}
-        {u.canAccessChat ? <ToggleRight className="w-4 h-4 ml-1 text-emerald-500" /> : <ToggleLeft className="w-4 h-4 ml-1 text-slate-500" />}
       </button>
     );
   };
@@ -509,7 +548,7 @@ export default function AdminUsers() {
               <button 
                 onClick={() => { fetchUsers(true); fetchStats(); }}
                 disabled={refreshing}
-                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-sm font-semibold text-white transition-all active:scale-95 disabled:opacity-50"
+                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
               >
                 <Loader2 className={clsx("w-4 h-4", refreshing && "animate-spin")} />
                 {refreshing ? 'Refreshing...' : 'Refresh List'}
@@ -517,8 +556,8 @@ export default function AdminUsers() {
             </div>
 
             {/* Stats Overview */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-8">
-              {loading ? (
+            <div className={clsx('grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-8', !isStatsLoading && contentFadeClass)}>
+              {isStatsLoading ? (
                 <>
                   <AdminStatsSkeletonCard />
                   <AdminStatsSkeletonCard />
@@ -529,22 +568,22 @@ export default function AdminUsers() {
               ) : (
                 [{ label: 'Total Users', val: stats.totalUsers, color: 'slate' },
                   { label: 'Pending User', val: stats.simpleUsers, color: 'yellow' },
-                  { label: 'Team Members', val: stats.members, color: 'sky' },
+                  { label: 'Team Members', val: stats.members, color: 'blue' },
                   { label: 'Admins', val: stats.admins, color: 'emerald' },
                   { label: 'Blocked', val: stats.blockedUsers, color: 'red' }
                 ].map((stat) => (
                   <div
                     key={stat.label}
-                    className="min-h-[92px] bg-slate-800/50 border border-slate-700/40 p-4 rounded-2xl transition-shadow hover:shadow-md hover:shadow-black/20"
+                    className="min-h-[92px] bg-slate-800/50 border border-slate-700/40 p-4 rounded-2xl"
                   >
                     <div>
                       <p className={clsx(
                         "text-xl font-bold",
                         stat.color === 'slate' ? 'text-white' : 
-                        stat.color === 'yellow' ? 'text-amber-400' :
+                        stat.color === 'yellow' ? 'text-yellow-300' :
                         stat.color === 'red' ? 'text-red-400' :
                         stat.color === 'emerald' ? 'text-emerald-400' : 
-                        stat.color === 'sky' ? 'text-cyan-400' : 'text-white'
+                        stat.color === 'blue' ? 'text-blue-300' : 'text-white'
                       )}>{stat.val}</p>
                       <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">{stat.label}</p>
                     </div>
@@ -562,7 +601,7 @@ export default function AdminUsers() {
                   placeholder="Filter by name, email, or role..."
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700/50 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium text-slate-200 placeholder-slate-500 outline-none focus:border-slate-500/50 transition-colors"
+                  className="w-full bg-slate-800 border border-slate-700/50 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium text-slate-200 placeholder-slate-500 outline-none focus:border-slate-500/50"
                 />
               </div>
               <div className="flex p-1 bg-slate-900/50 border border-slate-700/50 rounded-xl w-full md:w-auto overflow-x-auto no-scrollbar">
@@ -571,7 +610,7 @@ export default function AdminUsers() {
                     key={r}
                     onClick={() => setFilterRole(r)}
                     className={clsx(
-                      'flex-1 md:flex-none px-4 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap border',
+                      'flex-1 md:flex-none px-4 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap border',
                       filterRole === r
                         ? r === 'All' ? 'bg-slate-800 text-white border-slate-700 shadow-lg' :
                           r === 'simpleUser' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 shadow-lg shadow-amber-500/10' :
@@ -579,10 +618,10 @@ export default function AdminUsers() {
                           r === 'admin' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30 shadow-lg shadow-emerald-500/10' :
                           r === 'Blocked' ? 'bg-red-500/20 text-red-400 border-red-500/30 shadow-lg shadow-red-500/10' :
                           'bg-slate-800 text-white'
-                        : 'text-slate-500 hover:text-slate-300 border-transparent'
+                        : 'text-slate-500 border-transparent'
                     )}
                   >
-                    {r === 'simpleUser' ? 'pendingUser' : r.charAt(0).toUpperCase() + r.slice(1)}
+                    {r === 'simpleUser' ? 'Pending' : r.charAt(0).toUpperCase() + r.slice(1)}
                   </button>
                 ))}
               </div>
@@ -596,17 +635,15 @@ export default function AdminUsers() {
                     <tr className="bg-slate-900 border-b border-slate-700/50">
                       <th className="px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">#</th>
                       <th className="px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">Profile</th>
-                      <th className="px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">Role</th>
-                      <th className="px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest text-right">Actions</th>
+                      <th className="w-48 px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">Role</th>
+                      <th className="w-auto px-4 py-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-700/30">
+                  <tbody className={clsx('divide-y divide-slate-700/30', !loading && contentFadeClass)}>
                     {loading ? (
-                      <>
-                        <UserRowSkeleton />
-                        <UserRowSkeleton />
-                        <UserRowSkeleton />
-                      </>
+                      Array.from({ length: USERS_PER_PAGE }, (_, index) => (
+                        <UserRowSkeleton key={`row-${index}`} />
+                      ))
                     ) : filtered.length === 0 ? (
                       <tr>
                         <td colSpan="4" className="py-24 text-center">
@@ -621,58 +658,51 @@ export default function AdminUsers() {
                       </tr>
                     ) : (
                       paginatedUsers.map((u, idx) => {
-                        const isAdmin = u.role === 'Admin';
                         return (
-                          <tr key={u._id} className="hover:bg-slate-700/20 transition-colors group">
-                            <td className="px-4 py-3">
-                              <span className="text-xs font-medium text-slate-600 group-hover:text-slate-400 transition-colors">
+                          <tr key={u._id} className="border-b border-slate-700/30">
+                            <td className="px-4 py-2.5">
+                              <span className="text-xs font-medium text-slate-600">
                                 {String(startIndex + idx + 1).padStart(2, '0')}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-4 py-2.5">
                               <div className="flex items-center gap-3">
-                                <div className={clsx(
-                                  'relative w-11 h-11 rounded-[14px] flex items-center justify-center font-bold text-base shrink-0 border-2 transition-transform group-hover:scale-105 overflow-hidden',
-                                  getRoleDetails(u.role).avatarClass
-                                )}>
-                                  {(u._id === user?._id ? user?.profilePhotoUrl : u.profilePhotoUrl)
-                                    ? <img src={u._id === user?._id ? user.profilePhotoUrl : u.profilePhotoUrl} alt={`${u.name}'s profile`} className="h-full w-full object-cover" />
-                                    : u.name?.charAt(0).toUpperCase()}
-                                </div>
-                                <div className="min-w-0">
+                                <UserAvatar
+                                  user={u}
+                                  size="xl"
+                                  shapeClassName="rounded-full"
+                                  className="relative"
+                                  photoClassName={getRoleDetails(u.role).avatarClass}
+                                />
+                                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                   <div className="flex items-center gap-2">
-                                    <p className="text-sm font-bold text-white group-hover:text-emerald-400 transition-colors truncate uppercase tracking-tight">
+                                    <p className="text-sm font-bold text-white truncate uppercase tracking-tight">
                                       {u.name}
                                     </p>
                                     {u._id === user?._id && (
                                       <span className="px-2 py-0.5 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-md text-[9px] font-black uppercase">You</span>
                                     )}
                                   </div>
-                                  <p className="text-xs text-slate-500 font-medium truncate mt-0.5">{u.email}</p>
-                                  <div 
-                                    className="mt-1.5 py-0.5 px-2 bg-slate-900/40 rounded-lg text-[10px] text-slate-500 font-medium border border-slate-700/30 group-hover:border-slate-700/60 transition-all cursor-help"
-                                    title={u.purpose || "No purpose provided"}
+                                  <p className="truncate text-xs font-medium text-slate-500">{u.email}</p>
+                                  <div
+                                    className="min-w-0 max-w-[260px] truncate rounded-lg border border-slate-700/30 bg-slate-900/40 px-2 py-0.5 text-[11px] font-medium text-slate-500"
+                                    title={u.purpose || 'No purpose provided'}
                                   >
-                                    <span className="text-slate-600 font-bold uppercase text-[9px] mr-1">Purpose:</span>
-                                    <span className="italic">
-                                      {u.purpose 
-                                        ? `"${u.purpose.length > 80 ? u.purpose.substring(0, 80) + '...' : u.purpose}"`
-                                        : "Not provided"}
-                                    </span>
+                                    <span className="mr-1 font-bold uppercase text-slate-600">Purpose:</span>
+                                    <span className="italic">{u.purpose || 'Not provided'}</span>
                                   </div>
                                 </div>
                               </div>
                             </td>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-col gap-1 items-start">
+                            <td className="w-48 px-4 py-2.5">
+                              <div className="flex items-center gap-2">
                                 <RoleBadge role={u.role} />
                                 <StatusBadge status={u.status} role={u.role} />
                               </div>
                             </td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center justify-end gap-2 translate-x-2 group-hover:translate-x-0 transition-transform">
+                            <td className="w-auto px-4 py-2.5">
+                              <div className="flex items-center justify-end gap-2">
                                 <ChatAccessButton u={u} />
-                                <div className="h-6 w-px bg-slate-700/50" />
                                 <ActionButton u={u} />
                               </div>
                             </td>
@@ -686,53 +716,48 @@ export default function AdminUsers() {
             </div>
 
             {/* ── Mobile Card List ── */}
-            <div className="md:hidden space-y-3">
+            <div className={clsx('md:hidden space-y-3', !loading && contentFadeClass)}>
               {loading ? (
-                <>
-                  <UserCardSkeleton />
-                  <UserCardSkeleton />
-                  <UserCardSkeleton />
-                </>
+              Array.from({ length: USERS_PER_PAGE }, (_, index) => (
+                <UserCardSkeleton key={`card-${index}`} />
+              ))
               ) : filtered.length === 0 ? (
                 <div className="text-center py-12 text-slate-500 text-sm">
                   {search || filterRole !== 'All' ? 'No users match your filter.' : 'No users found.'}
                 </div>
               ) : (
                 paginatedUsers.map((u) => {
-                  const isAdmin = u.role === 'Admin';
                   const isSelf  = u._id === user?._id;
                   return (
                     <div
                       key={u._id}
-                      className="bg-slate-800/30 border border-slate-700/40 rounded-2xl p-4 space-y-3 shadow-md"
+                      className="min-w-0 bg-slate-800/30 border border-slate-700/40 rounded-2xl p-4 space-y-3 shadow-md"
                     >
-                      <div className="flex items-center gap-3">
-                        <div className={clsx(
-                          'relative w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shrink-0 border-2 overflow-hidden',
-                          getRoleDetails(u.role).avatarClass
-                        )}>
-                          {(u._id === user?._id ? user?.profilePhotoUrl : u.profilePhotoUrl)
-                            ? <img src={u._id === user?._id ? user.profilePhotoUrl : u.profilePhotoUrl} alt={`${u.name}'s profile`} className="h-full w-full object-cover" />
-                            : u.name?.charAt(0).toUpperCase()}
-                        </div>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <UserAvatar
+                          user={u}
+                          size="xl"
+                          shapeClassName="rounded-full"
+                          className="relative shrink-0"
+                          photoClassName={getRoleDetails(u.role).avatarClass}
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap mb-1">
-                            <p className="text-base font-bold text-white uppercase tracking-tight">{u.name}</p>
+                            <p className="truncate text-base font-bold text-white uppercase tracking-tight">{u.name}</p>
                             {isSelf && (
                               <span className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-md text-[8px] font-black uppercase">You</span>
                             )}
                           </div>
                           <p className="text-xs text-slate-500 font-medium truncate">{u.email}</p>
-                          <p className="text-[10px] text-slate-400 font-medium italic mt-1 pb-1 border-b border-slate-700/30">
-                            {u.purpose 
-                              ? `"${u.purpose.length > 60 ? u.purpose.substring(0, 60) + '...' : u.purpose}"`
-                              : "No purpose provided"}
-                          </p>
                         </div>
-                        <RoleBadge role={u.role} />
                       </div>
 
-                      <div className="pt-3 border-t border-slate-700/50 flex flex-col gap-2">
+                      <div className="flex items-center gap-2">
+                        <RoleBadge role={u.role} />
+                        <StatusBadge status={u.status} role={u.role} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <ChatAccessButton u={u} />
                         <ActionButton u={u} />
                       </div>
@@ -742,7 +767,7 @@ export default function AdminUsers() {
               )}
             </div>
 
-            {/* ── Pagination Controls (Max 5 Users Per Page) ── */}
+            {/* ── Pagination Controls (Max 10 Users Per Page) ── */}
             {!loading && totalPages > 1 && (
               <div className="flex items-center justify-center mt-6 pt-5 border-t border-slate-800">
                 <div className="flex items-center gap-2">
@@ -750,7 +775,7 @@ export default function AdminUsers() {
                     type="button"
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1 active:scale-95 disabled:active:scale-100"
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     <span>Previous</span>
@@ -767,10 +792,10 @@ export default function AdminUsers() {
                         type="button"
                         onClick={() => setCurrentPage(p)}
                         className={clsx(
-                          "w-8 h-8 rounded-lg text-xs font-bold transition-all border active:scale-95",
+                          "w-8 h-8 rounded-lg text-xs font-bold border",
                           currentPage === p
                             ? "bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-600/20"
-                            : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700 hover:text-white"
+                            : "bg-slate-800 text-slate-300 border-slate-700"
                         )}
                       >
                         {p}
@@ -782,7 +807,7 @@ export default function AdminUsers() {
                     type="button"
                     disabled={currentPage === totalPages}
                     onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1 active:scale-95 disabled:active:scale-100"
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -799,13 +824,6 @@ export default function AdminUsers() {
           </div>
         </main>
       </div>
-
-      <style>{`
-        @keyframes slideIn {
-          from { opacity: 0; transform: translateX(16px); }
-          to   { opacity: 1; transform: translateX(0); }
-        }
-      `}</style>
 
     </>
   );

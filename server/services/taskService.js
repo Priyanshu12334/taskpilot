@@ -3,8 +3,14 @@ const mongoose = require('mongoose');
 
 const createTask = async (taskData) => {
   const task = await Task.create(taskData);
+  task.assignedAt = task.createdAt;
+  await task.save();
   // Populate assignedTo so frontend card shows user name immediately
-  return await Task.findById(task._id).populate('assignedTo', 'name email profilePhotoUrl');
+  return await Task.findById(task._id)
+    .populate('user', 'name profilePhotoUrl role status')
+    .populate('assignedBy', 'name profilePhotoUrl role status')
+    .populate('assignedTo', 'name email profilePhotoUrl role status')
+    .populate('activityLog.userId', 'role status');
 };
 
 const countTasks = async (query) => {
@@ -13,8 +19,10 @@ const countTasks = async (query) => {
 
 const getTasks = async (query, sortOption, skip, limit) => {
   return await Task.find(query)
-    .populate('user', 'name profilePhotoUrl')
-    .populate('assignedTo', 'name email profilePhotoUrl')
+    .populate('user', 'name profilePhotoUrl role status')
+    .populate('assignedBy', 'name profilePhotoUrl role status')
+    .populate('assignedTo', 'name email profilePhotoUrl role status')
+    .populate('activityLog.userId', 'role status')
     .sort(sortOption)
     .skip(skip)
     .limit(limit);
@@ -58,7 +66,11 @@ const getTaskStats = async (matchQuery) => {
 };
 
 const findTaskById = async (id) => {
-  return await Task.findById(id).populate('assignedTo', 'name email profilePhotoUrl');
+  return await Task.findById(id)
+    .populate('user', 'name profilePhotoUrl role status')
+    .populate('assignedBy', 'name profilePhotoUrl role status')
+    .populate('assignedTo', 'name email profilePhotoUrl role status')
+    .populate('activityLog.userId', 'role status');
 };
 
 const updateTask = async (task) => {

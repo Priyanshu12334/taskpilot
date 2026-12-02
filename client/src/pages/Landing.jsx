@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ArrowRight, ChevronDown, ShieldCheck, Users, Clock, Sparkles, Check, ArrowDown } from 'lucide-react';
+import { FaGithub, FaGlobe, FaLinkedin } from 'react-icons/fa';
+import { MdEmail } from 'react-icons/md';
 import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
 
@@ -102,10 +104,8 @@ export default function Landing() {
       <div className="max-w-7xl mx-auto w-full">
         <nav className="relative z-10 px-4 sm:px-12 py-4 sm:py-6 flex items-center justify-between border-b border-slate-700">
           <div className="flex items-center gap-1">
-            <div className="w-10 h-10 bg-gradient-to-br from-slate-700 to-slate-700 rounded-3xl flex items-center justify-center shadow-lg shadow-black/50 border border-slate-700/50">
-              <span className="text-[14px] font-black tracking-widest text-white">T<span className="text-emerald-600">P</span></span>
-            </div>
-            <h2 className="text-xl sm:text-2xl tracking-tight">Task<span className="font-bold text-emerald-500">Pilot</span></h2>
+            <img src="/favicon.svg" alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+            <h2 className="text-xl sm:text-2xl tracking-tight max-[380px]:hidden">Task<span className="font-bold text-emerald-500">Pilot</span></h2>
           </div>
           <div className="flex items-center gap-4">
             <Link to="/login" className="text-sm font-medium text-slate-300 hover:text-white transition-colors">
@@ -156,7 +156,7 @@ export default function Landing() {
         </main>
 
         {/* How TaskPilot Works Section - Vertical Zig-Zag SaaS Layout */}
-        <section className="relative z-10 pt-4 sm:pt-6 pb-16 sm:pb-24 px-4 sm:px-8 max-w-7xl mx-auto">
+        <section id="features" className="relative z-10 pt-4 sm:pt-6 pb-16 sm:pb-24 px-4 sm:px-8 max-w-7xl mx-auto">
           {/* Section Header */}
           <div className="reveal-item text-center max-w-3xl mx-auto mb-10 sm:mb-14" data-reveal data-delay="90">
             <h2 className="text-2xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-tight mb-3">
@@ -352,7 +352,7 @@ export default function Landing() {
         </section>
 
         {/* Frequently Asked Questions Section */}
-        <section className="relative z-10 py-16 px-4 sm:px-12 border-t border-slate-700/60 bg-slate-900/60 backdrop-blur-md rounded-3xl mb-16 mx-4 sm:mx-8 shadow-2xl">
+        <section id="faq" className="relative z-10 py-16 px-4 sm:px-12 border-t border-slate-700/60 bg-slate-900/60 backdrop-blur-md rounded-3xl mb-16 mx-4 sm:mx-8 shadow-2xl">
           <div className="max-w-3xl mx-auto">
             <div className="reveal-item text-center mb-12" data-reveal data-delay="80">
               <h2 className="text-2xl sm:text-4xl font-extrabold text-emerald-500 tracking-tight mb-3">
@@ -400,8 +400,71 @@ export default function Landing() {
       </div>
 
       {/* Footer */}
-      <footer className="relative z-10 py-8 border-t border-slate-800/80 text-center text-slate-400 text-xs font-medium bg-slate-900/90 backdrop-blur-md w-full overflow-hidden">
-        <p>© {new Date().getFullYear()} TaskPilot. All rights reserved.</p>
+      <footer className="relative z-10 w-full max-w-full overflow-x-hidden border-t border-slate-800/80 bg-slate-900/90 text-slate-400 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
+          <div className="flex flex-col items-center justify-between gap-6 text-center lg:flex-row lg:text-left">
+            <div className="flex min-w-0 flex-col items-center gap-2 sm:flex-row lg:items-center">
+              <div className="flex items-center gap-2">
+                <img src="/favicon.svg" alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+                <span className="text-lg tracking-tight text-white max-[380px]:hidden">
+                  Task<span className="font-bold text-emerald-500">Pilot</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 sm:ml-2">Plan smarter. Ship faster.</p>
+            </div>
+
+            <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm">
+              <a href="#features" className="transition-colors duration-200 hover:text-emerald-400">Features</a>
+              <a href="#faq" className="transition-colors duration-200 hover:text-emerald-400">FAQ</a>
+              <Link to="/login" className="transition-colors duration-200 hover:text-emerald-400">Login</Link>
+              <Link to="/register" className="transition-colors duration-200 hover:text-emerald-400">Sign up</Link>
+            </nav>
+
+            <div className="flex items-center justify-center gap-2">
+              <a
+                href="https://github.com/Priyanshu12334"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
+                <FaGithub size={21} aria-hidden="true" />
+              </a>
+              <a
+                href="https://www.linkedin.com/in/priyanshu-suyal-5732b224a"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="LinkedIn"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
+                <FaLinkedin size={21} aria-hidden="true" />
+              </a>
+              <a
+                href="mailto:suyalpriyanshu2@gmail.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Email"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
+                <MdEmail size={21} aria-hidden="true" />
+              </a>
+              <a
+                href="https://portfolio-ten-blond-87.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Portfolio"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
+                <FaGlobe size={21} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col items-center gap-2 border-t border-slate-800/70 pt-4 text-center text-xs text-slate-500 sm:flex-row sm:justify-between">
+            <p>Built by Priyanshu Suyal</p>
+            <p>© {new Date().getFullYear()} TaskPilot. All rights reserved.</p>
+          </div>
+        </div>
       </footer>
     </div>
   );

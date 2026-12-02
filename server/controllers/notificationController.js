@@ -45,10 +45,10 @@ const getNotifications = async (req, res) => {
         .filter(Boolean))];
       const [completionSenders, legacyCompletionSenders] = await Promise.all([
         completionSenderIds.length
-          ? User.find({ _id: { $in: completionSenderIds } }).select('name role profilePhotoUrl').lean()
+          ? User.find({ _id: { $in: completionSenderIds } }).select('name role status profilePhotoUrl').lean()
           : [],
         legacyCompletionSenderNames.length
-          ? User.find({ name: { $in: legacyCompletionSenderNames } }).select('name role profilePhotoUrl').lean()
+          ? User.find({ name: { $in: legacyCompletionSenderNames } }).select('name role status profilePhotoUrl').lean()
           : []
       ]);
       const completionSendersById = new Map(completionSenders.map(sender => [sender._id.toString(), sender]));
@@ -66,10 +66,10 @@ const getNotifications = async (req, res) => {
         user: req.user._id,
         type: { $in: ['registration', 'contact'] }
       })
-        .populate('sender', 'name profilePhotoUrl')
+        .populate('sender', 'name role status profilePhotoUrl')
         .populate({
           path: 'contactMessageId',
-          populate: { path: 'sender', select: 'name profilePhotoUrl' }
+          populate: { path: 'sender', select: 'name role status profilePhotoUrl' }
         })
         .lean();
 
@@ -79,7 +79,7 @@ const getNotifications = async (req, res) => {
         .filter(Boolean))];
       if (legacyRegistrationNames.length) {
         const legacyUsers = await User.find({ name: { $in: legacyRegistrationNames } })
-          .select('name profilePhotoUrl')
+          .select('name role status profilePhotoUrl')
           .lean();
         const usersByName = new Map(legacyUsers.map(legacyUser => [legacyUser.name, legacyUser]));
         registrationNotifications.forEach(notification => {
@@ -105,7 +105,7 @@ const getNotifications = async (req, res) => {
 
     // Default behavior for Members: Use existing Notification model
     const notifications = await Notification.find({ user: req.user._id })
-      .populate('sender', 'name role email profilePhotoUrl')
+      .populate('sender', 'name role status email profilePhotoUrl')
       .sort({ createdAt: -1 })
       .limit(50);
     res.status(200).json(notifications);

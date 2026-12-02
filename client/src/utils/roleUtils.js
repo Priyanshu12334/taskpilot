@@ -57,3 +57,10 @@ export const isApprovalPending = (user) => {
   const role = user?.role?.toLowerCase();
   return user?.status?.toLowerCase() === 'pending' || ['simpleuser', 'pending', 'pendinguser'].includes(role);
 };
+
+export const hasTeamChatAccess = (user) => {
+  const role = user?.role?.toLowerCase();
+  const status = user?.status?.toLowerCase();
+  if (status === 'blocked' || role === 'rejected') return false;
+  return ['admin', 'member'].includes(role) || user?.canAccessChat === true;
+};

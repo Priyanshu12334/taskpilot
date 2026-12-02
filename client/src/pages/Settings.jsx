@@ -5,7 +5,7 @@ import { Loader2, Save, User, Lock, Eye, EyeOff, LogOut } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
-import Loader from '../components/Loader';
+import UserAvatar from '../components/UserAvatar';
 
 export default function Settings() {
   const { user, updateUserData, logout } = useAuth();
@@ -41,7 +41,7 @@ export default function Settings() {
 
   useEffect(() => () => clearTimeout(photoToastTimerRef.current), []);
 
-  if (!user) return <Loader message="Loading settings..." />;
+  if (!user) return null;
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -185,11 +185,11 @@ export default function Settings() {
               </div>
 
               <div className="mb-5 flex items-center gap-3">
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-700 bg-slate-800 flex items-center justify-center text-sm font-bold text-slate-300">
-                  {user.profilePhotoUrl
-                    ? <img src={user.profilePhotoUrl} alt="Profile" className="h-full w-full object-cover" />
-                    : user.name?.charAt(0).toUpperCase()}
-                </div>
+                <UserAvatar
+                  user={user}
+                  size="lg"
+                  photoClassName="border border-slate-700 bg-slate-800"
+                />
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-200">Profile photo</p>
                   <input
@@ -243,7 +243,7 @@ export default function Settings() {
                   <button
                     type="submit"
                     disabled={isUpdatingProfile}
-                    className="w-full sm:w-auto min-h-9 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-semibold px-4 py-2 rounded-lg text-xs transition-colors duration-200 shadow-md shadow-emerald-600/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto min-h-9 flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-semibold px-4 py-2 rounded-lg text-xs transition-colors duration-200 shadow-md shadow-emerald-600/15 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isUpdatingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                     Save Changes
@@ -332,7 +332,7 @@ export default function Settings() {
                   <button
                     type="submit"
                     disabled={isUpdatingPassword}
-                    className="w-full sm:w-auto min-h-9 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-semibold px-4 py-2 rounded-lg text-xs transition-colors duration-200 shadow-md shadow-emerald-600/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto min-h-9 flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-semibold px-4 py-2 rounded-lg text-xs transition-colors duration-200 shadow-md shadow-emerald-600/15 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isUpdatingPassword ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                     Update Password
@@ -349,7 +349,7 @@ export default function Settings() {
                   type="button"
                   onClick={handleLogout}
                   disabled={isLoggingOut}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-red-500 px-4 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isLoggingOut ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
                   {isLoggingOut ? 'Logging out...' : 'Logout'}

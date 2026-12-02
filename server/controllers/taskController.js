@@ -8,6 +8,77 @@ const normalizeAssigneeIds = (assignedTo) => {
   return [...new Set(assignees.filter(Boolean).map(assignee => (assignee?._id || assignee).toString()))];
 };
 
+const buildAssigneeSnapshot = async (assigneeIds) => {
+  if (!assigneeIds.length) return [];
+  const assignedUsers = await User.find({ _id: { $in: assigneeIds } })
+    .select('_id name profilePhotoUrl role status')
+    .lean();
+  const usersById = new Map(assignedUsers.map(assignedUser => [assignedUser._id.toString(), assignedUser]));
+  return assigneeIds
+    .map(assigneeId => usersById.get(assigneeId))
+    .filter(Boolean)
+    .map(assignedUser => ({
+      userId: assignedUser._id,
+      name: assignedUser.name,
+      profilePhotoUrl: assignedUser.profilePhotoUrl || '',
+      role: assignedUser.role,
+      status: assignedUser.status
+    }));
+};
+
+const refreshActivityUserRoles = async (tasks) => {
+  const getUserId = (userRef) => {
+    if (!userRef) return null;
+    const userId = typeof userRef === 'object'
+      ? userRef._id?.toString?.() || userRef.toString?.()
+      : userRef.toString();
+    return userId && /^[a-f\d]{24}$/i.test(userId) ? userId : null;
+  };
+  const userIds = [...new Set(tasks.flatMap(task => {
+    const assignedTo = Array.isArray(task.assignedTo)
+      ? task.assignedTo
+      : task.assignedTo ? [task.assignedTo] : [];
+    return [
+      getUserId(task.user),
+      getUserId(task.assignedBy),
+      ...assignedTo.map(getUserId),
+      ...(task.activityLog || []).map(log => getUserId(log.userId))
+    ].filter(Boolean);
+  }))];
+  if (!userIds.length) return tasks;
+
+  const users = await User.find({ _id: { $in: userIds } }).select('_id role status').lean();
+  const usersById = new Map(users.map(user => [user._id.toString(), user]));
+  const refreshUser = (userRef, includeUnpopulatedRole = false) => {
+    const userId = getUserId(userRef);
+    const currentUser = userId ? usersById.get(userId) : null;
+    if (!currentUser) return userRef;
+    if (userRef && typeof userRef === 'object') {
+      return { ...userRef, role: currentUser.role, status: currentUser.status };
+    }
+    return includeUnpopulatedRole
+      ? { _id: userId, role: currentUser.role, status: currentUser.status }
+      : userRef;
+  };
+  return tasks.map(task => {
+    const activityLog = (task.activityLog || []).map(log => {
+      const user = refreshUser(log.userId, true);
+      return user === log.userId ? log : { ...log, userId: user };
+    });
+    return {
+      ...task,
+      ...(task.user ? { user: refreshUser(task.user) } : {}),
+      ...(task.assignedBy ? { assignedBy: refreshUser(task.assignedBy) } : {}),
+      ...(task.assignedTo
+        ? { assignedTo: Array.isArray(task.assignedTo)
+          ? task.assignedTo.map(refreshUser)
+          : refreshUser(task.assignedTo) }
+        : {}),
+      activityLog
+    };
+  });
+};
+
 // Helper to create and emit notification
 const createNotification = async (req, userId, message, type = 'assignment') => {
   try {
@@ -18,7 +89,7 @@ const createNotification = async (req, userId, message, type = 'assignment') => 
       type
     });
     
-    const populated = await Notification.findById(notification._id).populate('sender', 'name role email profilePhotoUrl').lean();
+    const populated = await Notification.findById(notification._id).populate('sender', 'name role status email profilePhotoUrl').lean();
 
     // Emit real-time if io is available
     const io = req.app.get('io');
@@ -52,8 +123,10 @@ const createTask = async (req, res) => {
 
     // Create task using service layer
     const assignedToIds = normalizeAssigneeIds(assignedTo);
+    const assignedToSnapshot = await buildAssigneeSnapshot(assignedToIds);
     const task = await taskService.createTask({
       user: req.user._id,
+      assignedBy: req.user._id,
       title,
       description,
       status: status || 'Pending',
@@ -63,6 +136,7 @@ const createTask = async (req, res) => {
         action: 'Task created', 
         user: req.user.name, 
         userId: req.user._id,
+        assignedTo: assignedToSnapshot,
         timestamp: new Date() 
       }]
     });
@@ -150,12 +224,13 @@ const getTasks = async (req, res) => {
     // Use a new cache namespace so prior filter-scoped stats are not served
     // until their old entries expire.
     const baseCacheKey = getTaskCacheKey(req.user._id, req.query);
-    const cacheKey = baseCacheKey ? `${baseCacheKey}:stats-v4` : null;
+    const cacheKey = baseCacheKey ? `${baseCacheKey}:stats-v6-assigned-by` : null;
     if (cacheKey) {
       const cachedData = await getCache(cacheKey);
       if (cachedData) {
         console.log('CACHE HIT');
-        return res.status(200).json(cachedData);
+        const tasksWithCurrentRoles = await refreshActivityUserRoles(cachedData.tasks || []);
+        return res.status(200).json({ ...cachedData, tasks: tasksWithCurrentRoles });
       } else {
         console.log('CACHE MISS');
       }
@@ -236,11 +311,11 @@ const updateTask = async (req, res) => {
     }
 
     // Helper to log without duplicates and with limit
-    const addLog = (message) => {
+    const addLog = (message, metadata = {}) => {
       const lastLog = task.activityLog[task.activityLog.length - 1];
-      if (lastLog && lastLog.action === message) return; // Prevent duplicate
+      if (lastLog && lastLog.action === message && metadata.assignedTo === undefined) return; // Prevent duplicate
       
-      task.activityLog.push({ action: message, user: req.user.name, userId: req.user._id });
+      task.activityLog.push({ action: message, user: req.user.name, userId: req.user._id, ...metadata });
       
       // Limit to last 10 entries for performance
       if (task.activityLog.length > 10) {
@@ -275,15 +350,13 @@ const updateTask = async (req, res) => {
         const removedAssigneeIds = existingAssigneeIds.filter(id => !newAssignedIds.includes(id));
 
         if (addedAssigneeIds.length || removedAssigneeIds.length) {
-          if (!newAssignedIds.length) {
-            addLog('Task unassigned');
-          } else if (addedAssigneeIds.length) {
-            const assignedUsers = await User.find({ _id: { $in: addedAssigneeIds } }).select('name');
-            const assignedNames = assignedUsers.map(assignedUser => assignedUser.name);
-            addLog(`Assigned to ${assignedNames.join(', ') || 'updated users'}`);
-          } else {
-            addLog('Task assignee removed');
-          }
+          const assignedToSnapshot = await buildAssigneeSnapshot(newAssignedIds);
+          const assignedNames = assignedToSnapshot.map(assignedUser => assignedUser.name);
+          addLog(`Assignees updated: ${assignedNames.join(', ') || 'Unassigned'}`, {
+            assignedTo: assignedToSnapshot
+          });
+          task.assignedBy = req.user._id;
+          task.assignedAt = new Date();
         }
 
         task.assignedTo = newAssignedIds;

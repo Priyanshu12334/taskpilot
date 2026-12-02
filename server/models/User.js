@@ -29,7 +29,7 @@ const userSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['active', 'blocked'],
+    enum: ['pending', 'active', 'blocked'],
     default: 'active',
   },
   purpose: {
@@ -40,6 +40,10 @@ const userSchema = new mongoose.Schema({
   canAccessChat: {
     type: Boolean,
     default: false,
+  },
+  chatJoinedAt: {
+    type: Date,
+    default: null,
   },
   profilePhotoUrl: {
     type: String,

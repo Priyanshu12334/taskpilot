@@ -1,5 +1,6 @@
 const authService = require('../services/authService');
 const generateToken = require('../utils/generateToken');
+const { ensurePendingChatJoinedAt, hasTeamChatAccess } = require('../utils/chatAccess');
 
 const notifyAdminsOfPendingUser = async (req, pendingUser) => {
   const User = require('../models/User');
@@ -30,7 +31,9 @@ const notifyAdminsOfPendingUser = async (req, pendingUser) => {
         sender: {
           _id: pendingUser._id,
           name: pendingUser.name,
-          profilePhotoUrl: pendingUser.profilePhotoUrl || ''
+          profilePhotoUrl: pendingUser.profilePhotoUrl || '',
+          role: pendingUser.role,
+          status: pendingUser.status
         }
       });
     }
@@ -61,6 +64,7 @@ const registerUser = async (req, res) => {
       email,
       password,
       purpose,
+      status: 'pending',
     });
 
     if (user) {
@@ -92,7 +96,7 @@ const loginUser = async (req, res) => {
     const { email, password } = req.body;
 
     // Fetch user including hidden password via service
-    const user = await authService.findUserForLogin(email);
+    let user = await authService.findUserForLogin(email);
 
     if (user && (await user.matchPassword(password))) {
       // Check if user is blocked (replaces the old rejected role check)
@@ -100,6 +104,10 @@ const loginUser = async (req, res) => {
          return res.status(403).json({ 
             message: 'Your account access has been revoked or rejected by an administrator.' 
          });
+      }
+
+      if (hasTeamChatAccess(user)) {
+        user = await ensurePendingChatJoinedAt(user);
       }
 
       // Backward compatibility: If user is Pending, they are now simpleUser
@@ -120,6 +128,7 @@ const loginUser = async (req, res) => {
         role: effectiveRole,
         status: user.status,
         canAccessChat: user.canAccessChat,
+        chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
         token: generateToken(user._id),
       });
@@ -136,9 +145,13 @@ const loginUser = async (req, res) => {
 // @access  Private
 const getUserProfile = async (req, res) => {
   try {
-    const user = await authService.findUserById(req.user._id);
+    let user = await authService.findUserById(req.user._id);
 
     if (user) {
+      if (hasTeamChatAccess(user)) {
+        user = await ensurePendingChatJoinedAt(user);
+      }
+
       res.json({
         _id: user._id,
         name: user.name,
@@ -146,6 +159,7 @@ const getUserProfile = async (req, res) => {
         role: user.role,
         status: user.status,
         canAccessChat: user.canAccessChat,
+        chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
       });
     } else {

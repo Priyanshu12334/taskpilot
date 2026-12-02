@@ -33,7 +33,7 @@ const sendMessage = async (req, res) => {
     });
 
     // Populate sender info for frontend
-    const populatedMessage = await Chat.findById(chatMessage._id).populate('sender', 'name');
+    const populatedMessage = await Chat.findById(chatMessage._id).populate('sender', 'name profilePhotoUrl role status');
 
     res.status(201).json(populatedMessage);
   } catch (error) {
@@ -63,7 +63,7 @@ const getMessages = async (req, res) => {
     }
 
     const messages = await Chat.find({ taskId })
-      .populate('sender', 'name')
+      .populate('sender', 'name profilePhotoUrl role status')
       .sort({ createdAt: 1 });
 
     res.status(200).json(messages);

@@ -1,24 +1,27 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Loader2, Plus, Edit2, Trash2, Check, Save, User, AlertTriangle, X, History, Clock, RefreshCw, ChevronDown, CheckCircle2, CheckCircle2 as CircleCheck, UserPlus, MessageSquare, Send, Lock, LayoutGrid, Calendar, Sparkles, ChevronLeft, ChevronRight, CheckSquare, ListTodo, ArrowRight } from 'lucide-react';
+import { Loader2, Plus, Edit2, Trash2, Check, Save, User, AlertTriangle, X, History, Clock, RefreshCw, ChevronDown, CheckCircle2, CheckCircle2 as CircleCheck, UserPlus, MessageSquare, Send, LayoutGrid, Calendar, Sparkles, ChevronLeft, ChevronRight, CheckSquare, ListTodo, ArrowRight } from 'lucide-react';
 import api from '../services/api';
 import { socket } from '../socket';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
+import AvatarStack from '../components/AvatarStack';
+import AssigneeMultiSelect from '../components/AssigneeMultiSelect';
+import PendingApprovalBanner from '../components/PendingApprovalBanner';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import Loader from '../components/Loader';
 import TaskProgressBar from '../components/TaskProgressBar';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { isApprovalPending } from '../utils/roleUtils';
 
 dayjs.extend(relativeTime);
 
-const formatTaskCreatedAt = (createdAt) => {
-  if (!createdAt) return 'Creation date unavailable';
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return 'Creation date unavailable';
+const formatFullDateTime = (timestamp) => {
+  if (!timestamp) return 'Date unavailable';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
@@ -43,9 +46,85 @@ const formatActivityAction = (action = '') => action
   ? `${action.charAt(0).toLowerCase()}${action.slice(1)}`
   : 'updated the task';
 
+const getDisplayActivityAction = (log) => {
+  const action = log.action || log.message || '';
+  return action.startsWith('Assignees updated:')
+    ? action
+    : formatActivityAction(action);
+};
+
+const formatRoleLabel = (role) => {
+  if (!role) return 'Member';
+  return role.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, character => character.toUpperCase());
+};
+
+const getActivityRoleLabel = (log) => {
+  const role = log.userId && typeof log.userId === 'object' ? log.userId.role : '';
+  return formatRoleLabel(role);
+};
+
+const getActivityAssignees = (log) => (Array.isArray(log.assignedTo) ? log.assignedTo : [])
+  .map((assignee, index) => ({
+    _id: assignee.userId?.toString?.() || `${assignee.name}-${index}`,
+    name: assignee.name || 'Unknown user',
+    profilePhotoUrl: assignee.profilePhotoUrl || '',
+    role: assignee.role,
+    status: assignee.status
+  }));
+
 const formatActivityTime = (timestamp) => {
   if (!timestamp || !Number.isFinite(new Date(timestamp).getTime())) return '';
   return dayjs(timestamp).fromNow();
+};
+
+const formatAssignedDate = (timestamp) => {
+  if (!timestamp || !Number.isFinite(new Date(timestamp).getTime())) return 'Date unavailable';
+  const date = new Date(timestamp);
+  const time = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit'
+  }).format(date);
+  if (date.toDateString() === new Date().toDateString()) return `Today, ${time}`;
+  const dateLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  }).format(date);
+  return `${dateLabel}, ${time}`;
+};
+
+const AssignedBy = ({ task, showDate = false }) => {
+  const assignedBy = task.assignedBy && typeof task.assignedBy === 'object'
+    ? { ...(task.user && typeof task.user === 'object' ? task.user : {}), ...task.assignedBy }
+    : task.user;
+  const assignedAt = task.assignedAt || task.createdAt;
+
+  return (
+    <div className={clsx(
+      "flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-8 gap-y-1",
+      !showDate && "mt-2"
+    )}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="text-xs text-slate-500 shrink-0">Assigned by:</span>
+        <UserAvatar
+          user={assignedBy?.name ? assignedBy : { name: 'Unknown user' }}
+          size="sm"
+          className="shrink-0"
+        />
+        <span className="min-w-0 truncate max-w-[180px] sm:max-w-none text-sm text-slate-200">
+          {assignedBy?.name || 'Unknown user'}
+        </span>
+      </div>
+      {showDate && (
+        <div className="flex items-center gap-1.5">
+          <span className="text-sm text-muted-foreground">Assigned on:</span>
+          <span className="text-sm text-slate-200" title={formatFullDateTime(assignedAt)}>
+            {formatAssignedDate(assignedAt)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 };
 
 // ─── Pending User Onboarding Tutorial Component ──────────
@@ -272,6 +351,10 @@ let cachedTasks = null;
 let cachedStats = null;
 let cachedTotalPages = null;
 let cachedWeeklyActivity = null;
+const CACHE_STALE_TIME_MS = 60_000;
+let cachedTasksRequestKey = null;
+let cachedTasksAt = 0;
+const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
 
 const StatsSkeletonCard = () => (
   <div className="bg-slate-700/30 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-center shadow-lg shadow-black/10 shimmer-wrapper animate-pulse-subtle min-h-[96px]">
@@ -304,12 +387,38 @@ const TaskSkeleton = () => (
   </div>
 );
 
+const NewTaskSkeleton = () => (
+  <div className="rounded-xl p-3 sm:p-4 border border-slate-700/50 bg-slate-800/35 shadow-sm shadow-black/20 relative overflow-hidden shimmer-wrapper animate-pulse-subtle">
+    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+      <div className="flex-1 space-y-3">
+        <div className="h-5 w-1/3 bg-slate-700/60 rounded"></div>
+        <div className="space-y-2">
+          <div className="h-3.5 w-full bg-slate-700/60 rounded"></div>
+          <div className="h-3.5 w-5/6 bg-slate-700/60 rounded"></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="h-6 w-16 bg-slate-700/60 rounded-full"></div>
+          <div className="h-6 w-24 bg-slate-700/60 rounded-full"></div>
+          <div className="h-6 w-28 bg-slate-700/60 rounded-full"></div>
+        </div>
+      </div>
+      <div className="flex gap-2 shrink-0 self-end sm:self-start">
+        <div className="w-9 h-9 bg-slate-700/60 rounded-lg"></div>
+        <div className="w-9 h-9 bg-slate-700/60 rounded-lg"></div>
+        <div className="w-9 h-9 bg-slate-700/60 rounded-lg"></div>
+      </div>
+    </div>
+  </div>
+);
+
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isTasksPage = location.pathname === '/tasks';
+  const isPendingApproval = isApprovalPending(user);
   const createTaskFormRef = useRef(null);
+  const handledToastLocationKey = useRef(null);
 
   useEffect(() => {
     if (!isTasksPage || !location.state?.focusCreateTask) return;
@@ -323,7 +432,7 @@ export default function Dashboard() {
   }, [isTasksPage, location.pathname, location.state, navigate]);
 
   // 🛡️ Loading Guard: Ensure user data is available before rendering any dependent logic
-  if (!user) return <Loader message="Initializing Dashboard..." />;
+  if (!user) return null;
 
   // Clear user cache if user changes (e.g. log out and log in as another user)
   if (cachedForUserId !== user?._id) {
@@ -331,6 +440,8 @@ export default function Dashboard() {
     cachedStats = null;
     cachedTotalPages = null;
     cachedWeeklyActivity = null;
+    cachedTasksRequestKey = null;
+    cachedTasksAt = 0;
     cachedForUserId = user?._id;
   }
   
@@ -343,6 +454,7 @@ export default function Dashboard() {
   const [taskToasts, setTaskToasts] = useState([]);
   const taskToastTimers = useRef(new Map());
   const [loadingTasks, setLoadingTasks] = useState(!cachedTasks);
+  const [refreshingTasks, setRefreshingTasks] = useState(false);
   const displayTasks = tasks.filter(task => {
     if (user?.role?.toLowerCase() === 'admin') return true;
     const assignedUsers = Array.isArray(task.assignedTo)
@@ -370,6 +482,8 @@ export default function Dashboard() {
   const [assignedTo, setAssignedTo] = useState([]);
   const [dueDate, setDueDate] = useState('');
   const [isAddingTask, setIsAddingTask] = useState(false);
+  const [isTaskCreationPending, setIsTaskCreationPending] = useState(false);
+  const [newlyCreatedTaskId, setNewlyCreatedTaskId] = useState(null);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
 
   // AI Task Description Generator Handler
@@ -447,8 +561,6 @@ export default function Dashboard() {
   // Custom Dropdown States
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [isEditStatusOpen, setIsEditStatusOpen] = useState(false);
-  const [isAssignOpen, setIsAssignOpen] = useState(false);
-  const [isEditAssignOpen, setIsEditAssignOpen] = useState(false);
   const [isSortOpen, setIsSortOpen] = useState(false);
 
   useEffect(() => {
@@ -458,8 +570,6 @@ export default function Dashboard() {
 
   const statusRef = useRef(null);
   const editStatusRef = useRef(null);
-  const assignRef = useRef(null);
-  const editAssignRef = useRef(null);
   const sortRef = useRef(null);
  
   // Close dropdowns on click outside
@@ -467,8 +577,6 @@ export default function Dashboard() {
     const handleClickOutside = (e) => {
       if (statusRef.current && !statusRef.current.contains(e.target)) setIsStatusOpen(false);
       if (editStatusRef.current && !editStatusRef.current.contains(e.target)) setIsEditStatusOpen(false);
-      if (assignRef.current && !assignRef.current.contains(e.target)) setIsAssignOpen(false);
-      if (editAssignRef.current && !editAssignRef.current.contains(e.target)) setIsEditAssignOpen(false);
       if (sortRef.current && !sortRef.current.contains(e.target)) setIsSortOpen(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -479,6 +587,7 @@ export default function Dashboard() {
   const usersFetchedRef = useRef(false);
   const usersFetchRef = useRef(null);
   const fetchUsers = async () => {
+    if (isPendingApproval) return;
     if (usersFetchedRef.current) return;
     if (usersFetchRef.current) return usersFetchRef.current;
 
@@ -495,8 +604,8 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    if (!isPendingApproval) fetchUsers();
+  }, [isPendingApproval]);
 
   useEffect(() => {
     const handleProfilePhotoUpdated = ({ userId, name, profilePhotoUrl }) => {
@@ -574,6 +683,12 @@ export default function Dashboard() {
   // 1. Fetch Tasks from Backend
   const previousTaskFiltersRef = useRef({ filter, searchQuery: debouncedSearchQuery, sortOrder });
   useEffect(() => {
+    if (isPendingApproval) {
+      setLoadingTasks(false);
+      setRefreshingTasks(false);
+      return;
+    }
+
     const previousFilters = previousTaskFiltersRef.current;
     const filtersChanged = previousFilters.filter !== filter
       || previousFilters.searchQuery !== debouncedSearchQuery
@@ -584,10 +699,27 @@ export default function Dashboard() {
       setCurrentPage(1);
       return;
     }
-    fetchTasks();
-  }, [currentPage, filter, sortOrder, debouncedSearchQuery]);
+    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery]);
+    if (
+      cachedTasks !== null
+      && cachedTasksRequestKey === requestKey
+      && Date.now() - cachedTasksAt < CACHE_STALE_TIME_MS
+    ) {
+      setLoadingTasks(false);
+      setRefreshingTasks(false);
+      return;
+    }
+    if (!cachedTasks) setLoadingTasks(true);
+    fetchTasks(false, cachedTasks !== null);
+  }, [currentPage, filter, sortOrder, debouncedSearchQuery, user?._id, user?.role, user?.status, isPendingApproval]);
 
-  const fetchTasks = async (force = false) => {
+  const fetchTasks = async (force = false, silent = false) => {
+    if (isPendingApproval) {
+      setLoadingTasks(false);
+      setRefreshingTasks(false);
+      return;
+    }
+
     const userInfo = localStorage.getItem('userInfo');
     if (!userInfo) return;
     const { token } = JSON.parse(userInfo || '{}');
@@ -607,6 +739,10 @@ export default function Dashboard() {
       }
     });
     taskRequestRef.current = { key: requestKey, promise: request };
+    if (!silent) {
+      if (cachedTasks) setRefreshingTasks(true);
+      else setLoadingTasks(true);
+    }
 
     try {
       console.log('[Dashboard] 📋 Fetching tasks...');
@@ -620,6 +756,8 @@ export default function Dashboard() {
       cachedTasks = res.data.tasks;
       cachedStats = res.data.stats;
       cachedTotalPages = res.data.totalPages;
+      cachedTasksRequestKey = requestKey;
+      cachedTasksAt = Date.now();
 
       // Check for tasks due tomorrow or pending tasks (Role-based: only for non-admins)
       if (user?.role?.toLowerCase() !== 'admin') {
@@ -651,11 +789,17 @@ export default function Dashboard() {
       if (taskRequestRef.current?.promise === request) {
         taskRequestRef.current = null;
         setLoadingTasks(false);
+        if (!silent) setRefreshingTasks(false);
       }
     }
   };
 
   const fetchWeeklyActivity = async (force = false) => {
+    if (isPendingApproval) {
+      setLoadingWeekly(false);
+      return;
+    }
+
     const userInfo = localStorage.getItem('userInfo');
     if (!userInfo) return;
     const { token } = JSON.parse(userInfo || '{}');
@@ -684,10 +828,13 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    if (user?._id) {
-      fetchWeeklyActivity();
+    if (isPendingApproval) {
+      setLoadingWeekly(false);
+      return;
     }
-  }, [user?._id]);
+    if (!cachedWeeklyActivity) setLoadingWeekly(true);
+    if (user?._id) fetchWeeklyActivity();
+  }, [user?._id, user?.role, user?.status, isPendingApproval]);
 
   // 2. Handle Add Task Submit
   const [taskError, setTaskError] = useState('');
@@ -716,11 +863,34 @@ export default function Dashboard() {
     };
     console.log('[handleAddTask] Sending payload:', payload);
 
+    const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
+    const matchesStatus = filter === 'All'
+      || filter === status
+      || (filter === 'Overdue' && dueDate && new Date(dueDate).setHours(0, 0, 0, 0) < new Date().setHours(0, 0, 0, 0));
+    const matchesSearch = !normalizedSearch
+      || title.toLowerCase().includes(normalizedSearch)
+      || description.toLowerCase().includes(normalizedSearch);
+    const shouldShowInCurrentList = currentPage === 1 && matchesStatus && matchesSearch;
+
     setIsAddingTask(true);
+    setIsTaskCreationPending(shouldShowInCurrentList);
     taskSubmitLock.current = true;
     try {
       const res = await api.post('/tasks', payload);
       console.log('[handleAddTask] ✅ Task created:', res.data);
+      if (shouldShowInCurrentList) {
+        setNewlyCreatedTaskId(res.data?._id?.toString() || null);
+        setTasks(currentTasks => {
+          const createdTaskId = res.data?._id?.toString();
+          const withoutCreatedTask = createdTaskId
+            ? currentTasks.filter(task => task._id?.toString() !== createdTaskId)
+            : currentTasks;
+          return sortOrder === 'latest'
+            ? [res.data, ...withoutCreatedTask]
+            : [...withoutCreatedTask, res.data];
+        });
+      }
+      setIsTaskCreationPending(false);
       await fetchTasks(true);
       await fetchWeeklyActivity(true);
       setTitle('');
@@ -735,6 +905,7 @@ export default function Dashboard() {
       const msg = error.response?.data?.message || error.message || 'Failed to create task';
       console.error('[handleAddTask] ❌ Error:', error.response?.status, msg);
       console.error('[handleAddTask] Full error:', error);
+      setIsTaskCreationPending(false);
       setTaskError(`Error ${error.response?.status || ''}: ${msg}`);
     } finally {
       taskSubmitLock.current = false;
@@ -826,14 +997,29 @@ export default function Dashboard() {
     setTaskToasts(current => current.filter(toast => toast.id !== toastId));
   };
 
-  const addTaskToast = (message, type = 'success') => {
+  const addTaskToast = useCallback((message, type = 'success') => {
     const toastId = Date.now() + Math.random();
     setTaskToasts(current => [...current, { id: toastId, type, message }]);
     taskToastTimers.current.set(toastId, setTimeout(() => {
       setTaskToasts(current => current.filter(toast => toast.id !== toastId));
       taskToastTimers.current.delete(toastId);
     }, type === 'success' ? 3500 : 4500));
-  };
+  }, []);
+
+  useEffect(() => {
+    const toastMessage = location.state?.toastMessage;
+    if (!toastMessage || handledToastLocationKey.current === location.key) return;
+
+    handledToastLocationKey.current = location.key;
+    addTaskToast(toastMessage);
+
+    const nextState = { ...location.state };
+    delete nextState.toastMessage;
+    navigate(location.pathname, {
+      replace: true,
+      state: Object.keys(nextState).length ? nextState : null,
+    });
+  }, [addTaskToast, location.key, location.pathname, location.state, navigate]);
 
   useEffect(() => () => {
     taskToastTimers.current.forEach(timer => clearTimeout(timer));
@@ -882,6 +1068,7 @@ export default function Dashboard() {
     // Members can only update status — don't require title
     if (user?.role?.toLowerCase() === 'admin' && !editTitle.trim()) return;
 
+    const previousTask = tasks.find(task => task._id === taskId);
     updateTaskLock.current = true;
     setIsUpdating(true);
     try {
@@ -891,11 +1078,27 @@ export default function Dashboard() {
         : { status: editStatus };
 
       console.log('[handleUpdateTask] Sending payload:', payload);
+      if (previousTask) {
+        const optimisticPayload = { ...payload };
+        delete optimisticPayload.assignedTo;
+        const optimisticTask = { ...previousTask, ...optimisticPayload };
+        setTasks(current => current.map(task => task._id === taskId ? optimisticTask : task));
+        if (Array.isArray(cachedTasks)) {
+          cachedTasks = cachedTasks.map(task => task._id === taskId ? optimisticTask : task);
+        }
+      }
+
       await api.put(`/tasks/${taskId}`, payload);
       await fetchTasks(true);
       setEditingTask(null);
       addTaskToast('Task updated successfully');
     } catch (error) {
+      if (previousTask) {
+        setTasks(current => current.map(task => task._id === taskId ? previousTask : task));
+        if (Array.isArray(cachedTasks)) {
+          cachedTasks = cachedTasks.map(task => task._id === taskId ? previousTask : task);
+        }
+      }
       const msg = error.response?.data?.message || error.message || 'Failed to update task';
       console.error('[handleUpdateTask] ❌', error.response?.status, msg);
       setUpdateError(msg);
@@ -951,6 +1154,8 @@ export default function Dashboard() {
       cachedStats = null;
       cachedTotalPages = null;
       cachedWeeklyActivity = null;
+      cachedTasksRequestKey = null;
+      cachedTasksAt = 0;
       setTimeout(() => {
         logout();
         navigate('/login', { replace: true });
@@ -973,7 +1178,7 @@ export default function Dashboard() {
           <div className="min-w-0">
             <h1 className="text-2xl font-bold text-white mb-2">{isTasksPage ? 'Your Tasks' : <>Hi, <span className="text-emerald-500">{user?.name || 'User'}</span></>}</h1>
             <p className="text-slate-400 text-sm font-medium">
-              {isTasksPage ? 'Manage tasks, track progress, and keep your team in sync.' : user?.role?.toLowerCase() === 'simpleuser'
+              {isTasksPage ? 'Manage tasks, track progress, and keep your team in sync.' : isPendingApproval
                 ? "Your account is awaiting admin approval. You'll get full access once your account is approved."
                 : 'Here are your active tasks for today.'}
             </p>
@@ -1019,42 +1224,12 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* 🔒 PENDING APPROVAL BANNER */}
-        {user?.role?.toLowerCase() === 'simpleuser' && (
-          <div className="mb-8 animate-in fade-in slide-in-from-top-4 duration-500">
-            <div className="bg-yellow-500/10 border border-yellow-400/20 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_0_15px_rgba(251,146,60,0.05)]">
-              <div className="flex items-start sm:items-center gap-4">
-                <div className="w-12 h-12 bg-yellow-500/20 rounded-full flex items-center justify-center shrink-0">
-                  <Lock className="w-6 h-6 text-yellow-500" />
-                </div>
-                <div>
-                  <h4 className="text-lg font-bold text-yellow-400">🔒 Pending Approval</h4>
-                  <p className="text-sm text-slate-400">
-                    Your account is awaiting admin approval. Full access to task management and team chat will be unlocked after approval. If you need faster verification, you can contact the administrator.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0 w-full sm:w-auto">
-                <button
-                  onClick={() => navigate('/contact')}
-                  className="px-4 py-2 bg-yellow-500 hover:bg-yellow-400 text-slate-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap shadow-lg shadow-yellow-500/10"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Contact Admin
-                </button>
-                <button
-                  disabled
-                  className="px-4 py-2 bg-slate-800 border border-slate-700 text-slate-400 text-xs font-bold rounded-xl cursor-not-allowed select-none whitespace-nowrap text-center animate-pulse-subtle"
-                >
-                  Status: Pending Approval
-                </button>
-              </div>
-            </div>
-          </div>
+        {!isTasksPage && isPendingApproval && (
+          <PendingApprovalBanner user={user} />
         )}
 
         {/* One-time Urgency Toast (Hidden for Admin/Pending User) */}
-        {showReminder && user?.role?.toLowerCase() !== 'admin' && user?.role?.toLowerCase() !== 'simpleuser' && (
+        {showReminder && user?.role?.toLowerCase() !== 'admin' && !isPendingApproval && (
           <div className="mb-6 animate-in fade-in slide-in-from-top-4 duration-500">
             <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 flex items-center justify-between shadow-[0_0_15px_rgba(245,158,11,0.05)]">
               <div className="flex items-center gap-3">
@@ -1082,13 +1257,13 @@ export default function Dashboard() {
         )}
 
         {/* Pending User Onboarding Tutorial OR Normal Dashboard Content */}
-        {['simpleuser', 'pending'].includes(user?.role?.toLowerCase()) ? (
+        {isPendingApproval ? (
           <PendingUserTutorial />
         ) : (
           <>
             {!isTasksPage && <>
             {/* Stats Cards Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-y-3 gap-x-3 sm:gap-x-4 mb-12">
+            <div className={clsx("grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-y-3 gap-x-3 sm:gap-x-4 mb-12", !loadingTasks && contentFadeClass)}>
           {loadingTasks ? (
             <>
               <StatsSkeletonCard />
@@ -1159,7 +1334,7 @@ export default function Dashboard() {
           ) : weeklyActivity.every(d => d.count === 0) ? (
             <div className="h-44 sm:h-48 flex flex-col items-center justify-center bg-transparent rounded-xl border border-slate-800 text-slate-500 text-center px-4">
               <Calendar className="w-8 h-8 mb-2 opacity-30" />
-              {user?.role?.toLowerCase() === 'simpleuser' ? (
+              {isPendingApproval ? (
                 <>
                   <p className="text-sm font-bold text-slate-300">No task activity yet.</p>
                   <p className="text-xs text-slate-500 mt-1 max-w-sm">Analytics will appear after your account is approved and tasks are assigned.</p>
@@ -1338,76 +1513,16 @@ export default function Dashboard() {
                 </div>
 
                 {/* Row 2 Col 1: Assign To */}
-                <div className="col-span-12 lg:col-span-4 relative" ref={assignRef}>
+                <div className="col-span-12 lg:col-span-4">
                   <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Assign To</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !isAssignOpen;
-                      setIsAssignOpen(next);
-                      if (next) fetchUsers();
-                    }}
-                    className="w-full flex items-center justify-between bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none h-11 lg:min-h-[80px] transition-colors"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      {assignedTo.length > 0 && (
-                        <UserAvatar user={usersList.find(userOption => userOption._id === assignedTo[0]) || { name: 'Unknown user' }} />
-                      )}
-                      <span className="truncate">
-                        {assignedTo.map(id => usersList.find(userOption => userOption._id === id)?.name || 'Unknown user').join(', ') || 'Unassigned'}
-                      </span>
-                    </span>
-                    <User className={clsx("w-4 h-4 transition-transform", isAssignOpen && "scale-110")} />
-                  </button>
-                  
-                  {isAssignOpen && (
-                    <div className="absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-[100] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                      <div className="max-h-48 overflow-y-auto no-scrollbar">
-                        <button
-                          type="button"
-                          onClick={() => { setAssignedTo([]); setIsAssignOpen(false); }}
-                          className={clsx(
-                            "w-full text-left px-4 py-2.5 text-sm font-medium transition-colors border-b border-slate-700/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                            assignedTo.length === 0 ? "bg-slate-700 text-white" : "text-slate-300"
-                          )}
-                        >
-                          Unassigned
-                        </button>
-                        {usersList.length === 0 ? (
-                          <div className="px-4 py-3 text-xs text-slate-400 italic text-center">
-                            No members available
-                          </div>
-                        ) : (
-                          usersList.map(u => (
-                            <button
-                              key={u._id}
-                              type="button"
-                              aria-pressed={assignedTo.includes(u._id)}
-                              onClick={() => setAssignedTo(current => (
-                                current.includes(u._id)
-                                  ? current.filter(assigneeId => assigneeId !== u._id)
-                                  : [...current, u._id]
-                              ))}
-                              className={clsx(
-                                "flex w-full items-center gap-2.5 text-left px-4 py-2.5 text-sm font-medium transition-colors border-b border-slate-700/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                assignedTo.includes(u._id) ? "bg-slate-700 text-white" : "text-slate-300"
-                              )}
-                            >
-                              <UserAvatar user={u} />
-                              <span className="truncate">{u.name}</span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsAssignOpen(false)}
-                        className="w-full border-t border-slate-700 px-4 py-2 text-sm font-semibold text-emerald-400 hover:bg-white/5"
-                      >
-                        Done
-                      </button>
-                    </div>
-                  )}
+                  <AssigneeMultiSelect
+                    idPrefix="create-task-assign"
+                    users={usersList}
+                    selectedIds={assignedTo}
+                    onChange={setAssignedTo}
+                    onOpen={fetchUsers}
+                    triggerClassName="h-11 w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm font-medium text-slate-200 outline-none transition-colors lg:min-h-[80px]"
+                  />
                 </div>
 
                 {/* Row 2 Col 2: Due Date */}
@@ -1453,7 +1568,15 @@ export default function Dashboard() {
             <div className="bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 min-h-[400px]">
               <div className="flex flex-col gap-4 mb-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <h2 className="text-xl font-bold">{isTasksPage ? 'Task list' : 'Your Tasks'}</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-bold">{isTasksPage ? 'Task list' : 'Your Tasks'}</h2>
+                    {refreshingTasks && (
+                      <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                        Updating
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {['All', 'Pending', 'In Progress', 'Completed', 'Overdue'].map(f => (
                       <button 
@@ -1463,7 +1586,7 @@ export default function Dashboard() {
                           "px-3.5 py-1.5 text-sm font-semibold rounded-full border transition flex items-center gap-2", 
                           filter === f 
                             ? clsx(
-                                f === 'All' && "bg-slate-600 text-white border-slate-800",
+                                f === 'All' && "bg-slate-800 text-white border-slate-800",
                                 f === 'Pending' && "bg-amber-500/15 text-amber-200 border-amber-500/30",
                                 f === 'In Progress' && "bg-sky-500/15 text-sky-200 border-sky-500/30",
                                 f === 'Completed' && "bg-emerald-500/15 text-emerald-200 border-emerald-500/30",
@@ -1538,16 +1661,17 @@ export default function Dashboard() {
                   <TaskSkeleton />
                   <TaskSkeleton />
                 </div>
-              ) : displayTasks.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-slate-500 pt-12 border-2 border-dashed border-slate-700 rounded-xl p-8 text-center">
+              ) : displayTasks.length === 0 && !isTaskCreationPending ? (
+                <div className={clsx("flex flex-col items-center justify-center text-slate-500 pt-12 border-2 border-dashed border-slate-700 rounded-xl p-8 text-center", contentFadeClass)}>
                   <p>
-                    {user?.role?.toLowerCase() === 'simpleuser'
+                    {isPendingApproval
                       ? "No tasks assigned yet. Please wait for admin approval."
                       : "No tasks found. Tasks created will appear here."}
                   </p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className={clsx("space-y-3", contentFadeClass)}>
+                  {isTaskCreationPending && sortOrder === 'latest' && <NewTaskSkeleton />}
                   {displayTasks.map(task => {
                     const assignedUsers = Array.isArray(task.assignedTo)
                       ? task.assignedTo
@@ -1558,11 +1682,10 @@ export default function Dashboard() {
                       const assigneeId = assignedUser?._id?.toString()
                         || (typeof assignedUser === 'string' ? assignedUser : assignedUser?.toString?.());
                       const matchedUser = usersList.find(userOption => userOption._id === assigneeId);
-                      if (matchedUser) return matchedUser;
                       if (assignedUser && typeof assignedUser === 'object' && assignedUser.name) return assignedUser;
+                      if (matchedUser) return matchedUser;
                       return assigneeId ? { _id: assigneeId, name: 'Unknown user' } : null;
                     }).filter(Boolean);
-                    const taskAssignee = taskAssignees[0];
                     const isTaskAssignee = taskAssignees.some(assignee => (
                       assignee._id?.toString() === user?._id?.toString()
                     ));
@@ -1577,6 +1700,10 @@ export default function Dashboard() {
                     const diffDays = dueDateObj ? Math.floor((dueDateObj - todayDate) / (1000 * 60 * 60 * 24)) : null;
                     const isOverdue = task.status !== 'Completed' && diffDays !== null && diffDays < 0;
                     const isDueSoon = task.status !== 'Completed' && diffDays !== null && (diffDays === 0 || diffDays === 1);
+                    const otherActivities = getNewestFirstActivity(task.activityLog).filter(activity => (
+                      activity.type !== 'created'
+                      && (activity.action || activity.message || '').trim().toLowerCase() !== 'task created'
+                    ));
                     const taskBorderColor = isOverdue
                       ? "border-red-500/40 hover:border-red-400/50"
                       : task.status === "Pending"
@@ -1591,6 +1718,9 @@ export default function Dashboard() {
                     return (
                     <div 
                       key={task._id} 
+                      onAnimationEnd={(event) => {
+                        if (event.target === event.currentTarget && newlyCreatedTaskId === task._id?.toString()) setNewlyCreatedTaskId(null);
+                      }}
                       onClick={(event) => {
                         if (event.target.closest('button, input, textarea, select, a, form, [role="button"]')) return;
                         if (editingTask !== task._id) toggleTaskExpanded(task._id);
@@ -1606,8 +1736,10 @@ export default function Dashboard() {
                       className={clsx(
                         "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-200 border shadow-sm shadow-black/20 hover:-translate-y-0.5 hover:shadow-md hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
                         editingTask === task._id ? "overflow-visible" : "overflow-hidden",
+                        editingTask === task._id && "relative z-[120]",
                         "bg-slate-800/35",
-                        taskBorderColor
+                        taskBorderColor,
+                        newlyCreatedTaskId === task._id?.toString() && "animate-in fade-in duration-300"
                       )}
                     >
                       
@@ -1679,76 +1811,16 @@ export default function Dashboard() {
 
                               {user?.role?.toLowerCase() === 'admin' && (
                                 <>
-                                  <div className="relative min-w-0" ref={editAssignRef}>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = !isEditAssignOpen;
-                                        setIsEditAssignOpen(next);
-                                        if (next) fetchUsers();
-                                      }}
-                                      className="h-11 w-full flex items-center justify-between gap-2 bg-slate-800 border border-slate-500/50 rounded-lg px-3 text-sm font-medium text-slate-200 outline-none"
-                                    >
-                                      <span className="flex min-w-0 items-center gap-2">
-                                        {editAssignedTo.length > 0 && (
-                                          <UserAvatar user={usersList.find(userOption => userOption._id === editAssignedTo[0]) || taskAssignee} size="xs" />
-                                        )}
-                                        <span className="truncate">
-                                          {editAssignedTo.map(id => usersList.find(userOption => userOption._id === id)?.name || 'Unknown user').join(', ') || 'Unassigned'}
-                                        </span>
-                                      </span>
-                                      <User className={clsx("w-3.5 h-3.5 transition-transform shrink-0", isEditAssignOpen && "scale-110")} />
-                                    </button>
-                                    
-                                    {isEditAssignOpen && (
-                                      <div className="absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-[110] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                                        <div className="max-h-40 overflow-y-auto no-scrollbar">
-                                          <button
-                                            type="button"
-                                            onClick={() => { setEditAssignedTo([]); setIsEditAssignOpen(false); }}
-                                            className={clsx(
-                                              "w-full text-left px-3 py-2 text-xs font-semibold transition-colors border-b border-slate-800/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                              editAssignedTo.length === 0 ? "bg-slate-800 text-white" : "text-slate-400"
-                                            )}
-                                          >
-                                            Unassigned
-                                          </button>
-                                          {usersList.length === 0 ? (
-                                            <div className="px-3 py-2 text-xs text-slate-400 italic text-center">
-                                              No members available
-                                            </div>
-                                          ) : (
-                                            usersList.map(u => (
-                                              <button
-                                                key={u._id}
-                                                type="button"
-                                                aria-pressed={editAssignedTo.includes(u._id)}
-                                                onClick={() => setEditAssignedTo(current => (
-                                                  current.includes(u._id)
-                                                    ? current.filter(assigneeId => assigneeId !== u._id)
-                                                    : [...current, u._id]
-                                                ))}
-                                                className={clsx(
-                                                  "flex w-full items-center gap-2 text-left px-3 py-2 text-xs font-semibold transition-colors border-b border-slate-800/50 last:border-0 hover:bg-sky-600 hover:text-white",
-                                                  editAssignedTo.includes(u._id) ? "bg-slate-800 text-white" : "text-slate-400"
-                                                )}
-                                              >
-                                                <UserAvatar user={u} size="xs" />
-                                                <span className="truncate">{u.name}</span>
-                                              </button>
-                                            ))
-                                          )}
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => setIsEditAssignOpen(false)}
-                                          className="w-full border-t border-slate-700 px-3 py-2 text-xs font-semibold text-emerald-400 hover:bg-white/5"
-                                        >
-                                          Done
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
+                                  <AssigneeMultiSelect
+                                    idPrefix={`edit-task-assign-${task._id}`}
+                                    users={usersList}
+                                    selectedIds={editAssignedTo}
+                                    onChange={setEditAssignedTo}
+                                    onOpen={fetchUsers}
+                                    showSingleUserName
+                                    menuZIndex="z-[120]"
+                                    triggerClassName="h-11 w-full min-w-0 flex items-center justify-between gap-2 rounded-lg border border-slate-500/50 bg-slate-800 px-3 text-sm font-medium text-slate-200 outline-none"
+                                  />
                                   <div className="date-input-wrapper min-w-0 w-full sm:col-span-2 lg:col-span-1 lg:max-w-[220px]">
                                     <input
                                       type="date"
@@ -1804,15 +1876,9 @@ export default function Dashboard() {
                                 )}>
                                   {isOverdue ? "Overdue" : task.status}
                                 </span>
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-1 text-xs font-medium rounded-full border bg-slate-800 text-slate-100 border-slate-700">
+                                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full border bg-slate-800 text-slate-100 border-slate-700">
                                   <span className="text-slate-400 shrink-0">Assigned To:</span>
-                                  {taskAssignees.length > 0 ? taskAssignees.map((assignee, index) => (
-                                    <span key={assignee._id || `${assignee.name}-${index}`} className="inline-flex items-center gap-1 break-words">
-                                      {index > 0 && <span>,</span>}
-                                      <UserAvatar user={assignee} size="xs" />
-                                      <span>{assignee.name || 'Unknown user'}</span>
-                                    </span>
-                                  )) : <span>Unassigned</span>}
+                                  <AvatarStack users={taskAssignees} showSingleUserName />
                                 </div>
                                 {task.dueDate && (
                                   <div className={clsx(
@@ -1829,26 +1895,7 @@ export default function Dashboard() {
                                   </div>
                                 )}
                             </div>
-                            
-                            {/* Mini Log Preview */}
-                            {task.activityLog?.length > 0 && !isExpanded && (
-                              <div className="mt-3 pt-2.5 border-t border-slate-800/50">
-                                <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                                  <Clock className="w-3 h-3" /> Recent Activity
-                                </div>
-                                {(() => {
-                                  const latestActivity = getNewestFirstActivity(task.activityLog)[0];
-                                  const relativeTime = formatActivityTime(latestActivity.timestamp);
-                                  return (
-                                    <p className="flex flex-wrap items-baseline gap-x-1 text-[11px] leading-relaxed break-words">
-                                      <span className="text-slate-100 font-medium">{latestActivity.user || 'User'}</span>
-                                      <span className="text-slate-300 break-words">{formatActivityAction(latestActivity.action)}</span>
-                                      {relativeTime && <span className="text-slate-500">· {relativeTime}</span>}
-                                    </p>
-                                  );
-                                })()}
-                              </div>
-                            )}
+                            {!isExpanded && <AssignedBy task={task} />}
                           </div>
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0 cursor-auto">
                             {(user?.role?.toLowerCase() === 'admin' || (user?.role?.toLowerCase() === 'member' && isTaskAssignee)) && (
@@ -1895,22 +1942,58 @@ export default function Dashboard() {
                               aria-label={isExpanded ? 'Collapse task details' : 'Expand task details'}
                               aria-expanded={isExpanded}
                             >
-                              <ChevronDown className={clsx("w-4 h-4 transition-transform duration-200", isExpanded && "rotate-180")} />
+                              <ChevronDown className={clsx("w-4 h-4 transition-transform duration-300 ease-out motion-reduce:transition-none", isExpanded && "rotate-180")} />
                             </button>
                           </div>
                         </div>
-                        <div className={clsx("grid transition-[grid-template-rows,opacity] duration-200 ease-out", isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
-                          <div className="overflow-hidden min-w-0">
+                        <div className={clsx(
+                          "grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none",
+                          isExpanded
+                            ? "grid-rows-[1fr]"
+                            : "grid-rows-[0fr]"
+                        )} aria-hidden={!isExpanded} inert={isExpanded ? undefined : ''}>
+                          <div className={clsx(
+                            "overflow-hidden min-w-0 transition-opacity duration-300 motion-reduce:transition-none",
+                            isExpanded ? "opacity-100" : "opacity-0"
+                          )}>
                             <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-3 text-sm">
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-400">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <span className="text-slate-500 shrink-0">Created by:</span>
-                                  <UserAvatar user={task.user?.name ? task.user : { name: 'Unknown creator' }} size="sm" />
-                                  <span className="text-slate-200 min-w-0 break-words">{task.user?.name || 'Unknown creator'}</span>
-                                </div>
-                                <p className="min-w-0 break-words"><span className="text-slate-500">Created:</span> <span className="text-slate-200">{formatTaskCreatedAt(task.createdAt)}</span></p>
+                              <AssignedBy task={task} showDate />
+                              <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-slate-400">
+                                <span>Assigned to:</span>
+                                <span className="text-slate-300">
+                                  {taskAssignees.length > 0
+                                    ? taskAssignees.map(assignee => assignee.name).join(', ')
+                                    : 'Unassigned'}
+                                </span>
                               </div>
-                              {task.activityLog?.length > 0 && <div><h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">Activity history</h4><div className="space-y-2">{getNewestFirstActivity(task.activityLog).map((log, index) => <div key={`${log._id || log.timestamp || index}`} className="flex flex-wrap items-start gap-x-2 text-xs min-w-0"><span className="text-emerald-400 font-medium break-words">{log.user || log.name || 'User'}</span><span className="text-slate-300 break-words min-w-0">{formatActivityAction(log.action || log.message)}</span>{formatActivityTime(log.timestamp) && <span className="text-slate-500 shrink-0">{formatActivityTime(log.timestamp)}</span>}</div>)}</div></div>}
+                              <div>
+                                <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">Activity history</h4>
+                                {otherActivities.length === 0 ? (
+                                  <p className="text-xs text-slate-500">No other activity yet</p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {otherActivities.map((log, index) => {
+                                      return (
+                                        <div key={`${log._id || log.timestamp || index}`} className="min-w-0 text-xs">
+                                          <div className="flex flex-wrap items-baseline gap-x-2">
+                                            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+                                              <span className="text-emerald-400 font-medium break-words">{log.user || log.name || 'User'}</span>
+                                              <span className="text-xs text-slate-500">({getActivityRoleLabel(log)})</span>
+                                            </span>
+                                            <span className="text-slate-300 break-words min-w-0">{getDisplayActivityAction(log)}</span>
+                                            {formatActivityTime(log.timestamp) && (
+                                              <span className="whitespace-nowrap text-slate-500 shrink-0">
+                                                <span aria-hidden="true" className="text-muted-foreground/60">·</span>
+                                                {' '}{formatActivityTime(log.timestamp)}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
                               {Array.isArray(task.comments) && task.comments.length > 0 && <div><h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">Comments</h4><div className="space-y-2">{task.comments.map((comment, index) => <p key={comment._id || index} className="text-xs text-slate-300 break-words"><span className="text-slate-400">{comment.user?.name || comment.author?.name || 'User'}:</span> {comment.text || comment.message}</p>)}</div></div>}
                             </div>
                           </div>
@@ -1919,6 +2002,7 @@ export default function Dashboard() {
                       )}
                     </div>
                   )})}
+                  {isTaskCreationPending && sortOrder === 'oldest' && <NewTaskSkeleton />}
                   
                   {/* Pagination Controls */}
                   {totalPages > 1 && (
@@ -2035,7 +2119,10 @@ export default function Dashboard() {
                     let borderColor = "border-slate-700/30";
 
                     const actionLower = log.action.toLowerCase();
-                    if (actionLower.includes('assigned')) {
+                    const assignees = getActivityAssignees(log);
+                    const hasCreationAssigneeSnapshot = actionLower === 'task created'
+                      && Array.isArray(log.assignedTo);
+                    if (actionLower.includes('assign')) {
                       Icon = UserPlus;
                       iconColor = "text-blue-400";
                       bgColor = "bg-blue-500/5";
@@ -2060,7 +2147,7 @@ export default function Dashboard() {
                       <div className="absolute left-0 top-1 w-[36px] h-[36px] flex items-center justify-center">
                         <div className={clsx(
                           "w-3.5 h-3.5 rounded-full bg-slate-900 border-2 z-10 transition-colors shadow-[0_0_8px_rgba(0,0,0,0.5)]",
-                          actionLower.includes('assigned') ? "border-blue-500" :
+                          actionLower.includes('assign') ? "border-blue-500" :
                           actionLower.includes('status changed') ? "border-yellow-500" :
                           actionLower.includes('completed') ? "border-green-500" : "border-emerald-500"
                         )} />
@@ -2071,10 +2158,26 @@ export default function Dashboard() {
                       )}>
                         <div className="flex items-start gap-2">
                           <Icon className={clsx("w-3.5 h-3.5 mt-0.5 shrink-0", iconColor)} />
-                          <p className="text-sm font-semibold text-slate-200">{log.action}</p>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-slate-200">{log.action}</p>
+                            {hasCreationAssigneeSnapshot && (
+                              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+                                <span>Assigned to:</span>
+                                {assignees.length > 0 ? (
+                                  <>
+                                    <AvatarStack users={assignees} showLabel={false} />
+                                    <span className="break-words">{assignees.map(assignee => assignee.name).join(', ')}</span>
+                                  </>
+                                ) : <span>Unassigned</span>}
+                              </div>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-700/30">
-                          <span className="text-[11px] text-slate-400 font-medium">By <span className="text-slate-200">{log.user}</span></span>
+                          <span className="text-[11px] text-slate-400 font-medium">
+                            By <span className="text-slate-200">{log.user}</span>
+                            <span className="ml-1 text-xs text-slate-500">({getActivityRoleLabel(log)})</span>
+                          </span>
                           <span className="text-[10px] text-slate-500 italic" title={new Date(log.timestamp).toLocaleString()}>
                             {dayjs(log.timestamp).fromNow()}
                           </span>

@@ -11,4 +11,12 @@ export const socket = io(SOCKET_URL, {
   transports: ["websocket"],
   withCredentials: true,
   reconnection: true,
+  auth: (callback) => {
+    try {
+      const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+      callback(userInfo.token ? { token: userInfo.token } : {});
+    } catch {
+      callback({});
+    }
+  },
 });

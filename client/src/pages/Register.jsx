@@ -48,75 +48,48 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-2 sm:p-5 lg:p-6 relative overflow-hidden">
-
-      {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
-      <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
-      <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
-
-      <div className="relative z-10 grid w-full max-w-6xl grid-cols-1 items-center gap-5 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:gap-8">
-      <section className="relative hidden h-[540px] w-full flex-col justify-center overflow-hidden rounded-3xl border border-slate-700/60 bg-gradient-to-br from-slate-800 via-slate-800 to-slate-900 p-8 lg:flex xl:p-10">
-        <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full border border-emerald-400/10 auth-panel-orbit" />
-        <div className="pointer-events-none absolute -bottom-40 -left-24 h-80 w-80 rounded-full border border-emerald-400/10 auth-panel-orbit-slow" />
-        <div className="relative z-10 max-w-xl auth-panel-copy">
-          <p className="mb-5 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-400">START BUILDING BETTER WORKFLOWS</p>
-          <h2 className="mb-5 max-w-lg text-[2.35rem] font-bold leading-[1.08] tracking-[-0.035em] text-white xl:text-[2.65rem]">Your team's next<br/>chapter starts here.</h2>
-          <p className="max-w-lg text-[15px] leading-[1.8] tracking-[0.005em] text-slate-400">Create your TaskPilot workspace, bring your team together, and manage projects with clarity. Get started with registration and receive access after admin approval.</p>
-          <p className="mt-7 text-sm font-medium leading-6 tracking-normal text-emerald-300">One workspace. Clear ownership. Better execution.</p>
-        </div>
-      </section>
-
-      <div className="w-full max-w-[560px] justify-self-center rounded-2xl border border-slate-700/70 bg-slate-800/80 p-4 shadow-2xl shadow-black/30 ring-1 ring-emerald-500/10 backdrop-blur-xl sm:p-7 lg:p-8 lg:justify-self-center">
-        <div className="text-center mb-3 sm:mb-5">
-          <div className="bg-gradient-to-br from-slate-700 to-slate-700 w-8 h-8 sm:w-12 sm:h-12 rounded-3xl mx-auto flex items-center justify-center mb-1 sm:mb-3 shadow-lg shadow-black/50 border border-slate-700/50">
-            <span className="text-[12px] sm:text-[14px] font-black tracking-widest text-white">T<span className="text-emerald-600">P</span></span>
+    <div className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[#0b0b0b] p-4 text-white">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.18),transparent_55%),radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.07),transparent_50%)]"
+      />
+      <section className="relative z-10 max-h-full w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/60 p-7 shadow-xl backdrop-blur no-scrollbar sm:p-9">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-800">
+            <span className="text-xs font-black tracking-widest text-white">T<span className="text-emerald-400">P</span></span>
           </div>
-          <h1 className="text-lg sm:text-3xl font-bold text-emerald-400 tracking-tight mb-0.5 sm:mb-1">Create Account</h1>
-          <p className="text-slate-400 text-[11px] sm:text-sm font-semibold">Join TaskPilot workspace today.</p>
+          <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">Create account</h1>
+          <p className="mt-1 text-sm text-slate-400">Join TaskPilot workspace today.</p>
         </div>
 
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/50 text-red-500 px-3 py-2 rounded-lg mb-2 sm:mb-4 text-sm text-center">
-            {error}
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="bg-green-500/10 border border-green-500/50 text-green-500 px-3 py-2 rounded-lg mb-2 sm:mb-4 text-sm text-center font-medium">
-            {successMsg}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-2 sm:space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-0.5 sm:space-y-1">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">Full Name</label>
+              <label className="ml-1 block text-xs font-medium text-slate-300 sm:text-[13px]">Full Name</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <UserIcon className="h-3.5 w-3.5 text-slate-500" />
-                </div>
+                <UserIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   required
-                  className="block w-full pl-9 pr-3 py-2 sm:py-3 text-sm font-medium bg-slate-900/60 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-600 transition-all outline-none focus:border-emerald-500/60"
-                  placeholder="User Name"
+                  autoComplete="name"
+                  className="block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  placeholder="Your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">Email Address</label>
+            <div className="space-y-0.5 sm:space-y-1">
+              <label className="ml-1 block text-xs font-medium text-slate-300 sm:text-[13px]">Email Address</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Mail className="h-3.5 w-3.5 text-slate-500" />
-                </div>
+                <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type="email"
                   required
-                  className="block w-full pl-9 pr-10 py-2.5 sm:py-3 text-sm font-medium bg-slate-900/60 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-600 transition-all outline-none focus:border-emerald-500/60"
-                  placeholder="you@email.com"
+                  autoComplete="email"
+                  className="block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  placeholder="name@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -124,99 +97,104 @@ export default function Register() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-0.5 sm:space-y-1">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">Password</label>
+              <label className="ml-1 block text-xs font-medium text-slate-300 sm:text-[13px]">Password</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-3.5 w-3.5 text-slate-500" />
-                </div>
+                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
                   minLength={6}
-                  className="block w-full pl-9 pr-10 py-2 sm:py-3 text-sm font-medium bg-slate-900/60 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-600 transition-all outline-none focus:border-emerald-500/60"
-                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  className="block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 pr-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  placeholder="Create password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center text-slate-500 hover:text-emerald-400 transition-colors sm:right-3 sm:h-auto sm:w-auto"
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-500"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
 
             <div className="space-y-0.5 sm:space-y-1">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">Confirm Password</label>
+              <label className="ml-1 block text-xs font-medium text-slate-300 sm:text-[13px]">Confirm Password</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-3.5 w-3.5 text-slate-500" />
-                </div>
+                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type={showConfirmPassword ? 'text' : 'password'}
                   required
-                  className="block w-full pl-9 pr-10 py-2 sm:py-3 text-sm font-medium bg-slate-900/60 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-600 transition-all outline-none focus:border-emerald-500/60"
-                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  className="block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 pr-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center text-slate-500 hover:text-emerald-400 transition-colors sm:right-3 sm:h-auto sm:w-auto"
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-500"
+                  aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
           </div>
 
           <div className="space-y-0.5 sm:space-y-1">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-500 ml-1">Why do you want to join us?</label>
-            <textarea
+            <label className="ml-1 block text-xs font-medium text-slate-300 sm:text-[13px]">Why do you want to join?</label>
+            <input
+              type="text"
               required
-              rows={2}
-              className="block w-full px-4 py-2 sm:py-3 text-sm font-medium bg-slate-900/60 border border-slate-700/80 rounded-xl text-slate-200 placeholder-slate-600 transition-all outline-none resize-none focus:border-emerald-500/60"
-              placeholder="e.g. Collaborating on the XYZ project and managing tasks..."
+              className="block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+              placeholder="e.g. Working on the XYZ project"
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
             />
-            <p className="text-[10px] text-slate-600 font-medium ml-1">This will be reviewed by administrators.</p>
           </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting || successMsg}
-            className={clsx(
-              "w-full flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 mt-0 sm:mt-2 rounded-xl text-white text-sm font-bold transition-all shadow-lg",
-              (isSubmitting || successMsg) ? "bg-emerald-600/70 cursor-not-allowed" : "bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 hover:shadow-blue-500/20 active:scale-[0.98]"
-            )}
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Registering...
-              </>
-            ) : (
-              <>
-                Sign Up <ArrowRight className="w-3.5 h-3.5 ml-1 opacity-80" />
-              </>
-            )}
-          </button>
+          <div>
+            <div className="min-h-[16px] space-y-1 text-xs" aria-live="polite">
+              {error && <p className="text-red-400" role="alert">{error}</p>}
+              {successMsg && <p className="text-emerald-400">{successMsg}</p>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting || successMsg}
+              className={clsx(
+                "mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500/40",
+                (isSubmitting || successMsg) ? "cursor-not-allowed bg-emerald-700" : "bg-emerald-700 hover:bg-emerald-600"
+              )}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Registering...
+                </>
+              ) : (
+                <>
+                  Sign Up <ArrowRight className="ml-1 h-4 w-4 opacity-80" />
+                </>
+              )}
+            </button>
+          </div>
         </form>
 
-        <p className="mt-3 sm:mt-6 text-center text-xs sm:text-sm text-slate-400">
+        <p className="mt-2 text-center text-sm text-slate-400 sm:mt-4">
           Already have an account?{' '}
-          <Link to="/login" className="text-emerald-400 font-semibold hover:text-emerald-300 transition-colors">
+          <Link to="/login" className="font-medium text-emerald-400">
             Sign In
           </Link>
         </p>
-      </div>
-      </div>
+      </section>
     </div>
   );
 }

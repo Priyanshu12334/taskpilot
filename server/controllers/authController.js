@@ -45,11 +45,7 @@ const notifyAdminsOfPendingUser = async (req, pendingUser) => {
 // @access  Public
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password, purpose } = req.body;
-
-    if (!purpose) {
-      return res.status(400).json({ message: 'Purpose of joining is required' });
-    }
+    const { name, email, password } = req.body;
 
     // Check if user already exists using service
     const userExists = await authService.findUserByEmail(email);
@@ -63,7 +59,6 @@ const registerUser = async (req, res) => {
       name,
       email,
       password,
-      purpose,
       status: 'pending',
     });
 

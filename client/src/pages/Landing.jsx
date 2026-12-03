@@ -5,6 +5,7 @@ import { FaGithub, FaGlobe, FaLinkedin } from 'react-icons/fa';
 import { MdEmail } from 'react-icons/md';
 import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
+import { getRoleStyle } from '../components/UserAvatar';
 
 export default function Landing() {
   const { isAuthenticated } = useAuth();
@@ -193,7 +194,7 @@ export default function Landing() {
 
               {/* Content (Right) */}
               <div className="reveal-item lg:col-span-7 flex flex-col justify-center lg:pl-4" data-reveal data-delay="110">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 w-fit mb-2.5">
+                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('admin'))}>
                   <ShieldCheck className="w-3 h-3" />
                   <span>ADMIN ROLE</span>
                 </div>
@@ -240,7 +241,7 @@ export default function Landing() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
               {/* Content (Left on desktop, Bottom on mobile) */}
               <div className="reveal-item order-2 lg:order-1 lg:col-span-7 flex flex-col justify-center lg:pr-4" data-reveal data-delay="110">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20 w-fit mb-2.5">
+                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('member'))}>
                   <Users className="w-3 h-3" />
                   <span>MEMBER ROLE</span>
                 </div>
@@ -319,7 +320,7 @@ export default function Landing() {
 
               {/* Content (Right) */}
               <div className="reveal-item lg:col-span-7 flex flex-col justify-center lg:pl-4" data-reveal data-delay="110">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 w-fit mb-2.5">
+                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('pendinguser'))}>
                   <Clock className="w-3 h-3" />
                   <span>PENDING USER ROLE</span>
                 </div>

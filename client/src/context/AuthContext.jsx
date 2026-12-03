@@ -150,9 +150,9 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshProfile]);
 
-  const login = async (email, password) => {
+  const login = async (email, password, signal) => {
     try {
-      const response = await api.post('/auth/login', { email, password });
+      const response = await api.post('/auth/login', { email, password }, { signal });
       setUser(response.data);
       setIsAuthConfirmed(true);
       localStorage.setItem('userInfo', JSON.stringify(response.data));

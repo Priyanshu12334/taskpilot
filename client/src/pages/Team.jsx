@@ -39,7 +39,7 @@ function RoleBadge({ role }) {
 
   return (
     <span className={clsx(
-      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-white',
+      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-white sm:text-xs',
       roleStyle
     )} style={badgeStyle}>
       <Icon className="h-3.5 w-3.5" />
@@ -53,7 +53,7 @@ function MemberName({ member, currentUserId }) {
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <p className="truncate text-sm font-medium text-slate-100">{member.name}</p>
+      <p className="truncate text-xs font-medium text-slate-100 sm:text-sm">{member.name}</p>
       {isCurrentUser && (
         <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">
           You
@@ -207,8 +207,8 @@ export default function Team() {
       <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto sm:pt-0">
         <div className="w-full max-w-5xl p-4 sm:p-8 lg:p-12">
           <header className="mb-6">
-            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">Team</h1>
-            <p className="mt-1 text-sm text-slate-400">People in your workspace.</p>
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">Team</h1>
+            <p className="mt-1 text-xs text-slate-400 sm:text-sm">People in your workspace.</p>
           </header>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-xl sm:p-6">
@@ -273,10 +273,10 @@ export default function Team() {
                     </tr>
                   ))}
                   {!loading && loadError && (
-                    <tr><td colSpan={3} className="px-4 py-12 text-center text-sm text-slate-400">{renderListMessage()}</td></tr>
+                    <tr><td colSpan={3} className="px-4 py-12 text-center text-xs text-slate-400 sm:text-sm">{renderListMessage()}</td></tr>
                   )}
                   {!loading && !loadError && pageMembers.length === 0 && (
-                    <tr><td colSpan={3} className="px-4 py-12 text-center text-sm text-slate-500">{renderListMessage()}</td></tr>
+                    <tr><td colSpan={3} className="px-4 py-12 text-center text-xs text-slate-500 sm:text-sm">{renderListMessage()}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -299,10 +299,10 @@ export default function Team() {
                 </article>
               ))}
               {!loading && loadError && (
-                <p className="py-12 text-center text-sm text-slate-400">{renderListMessage()}</p>
+                <p className="py-12 text-center text-xs text-slate-400 sm:text-sm">{renderListMessage()}</p>
               )}
               {!loading && !loadError && pageMembers.length === 0 && (
-                <p className="py-12 text-center text-sm text-slate-500">{renderListMessage()}</p>
+                <p className="py-12 text-center text-xs text-slate-500 sm:text-sm">{renderListMessage()}</p>
               )}
             </div>
 

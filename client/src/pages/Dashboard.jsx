@@ -111,14 +111,14 @@ const AssignedBy = ({ task, showDate = false }) => {
           size="sm"
           className="shrink-0"
         />
-        <span className="min-w-0 truncate max-w-[180px] sm:max-w-none text-sm text-slate-200">
+        <span className="min-w-0 truncate max-w-[180px] sm:max-w-none text-xs text-slate-200 sm:text-sm">
           {assignedBy?.name || 'Unknown user'}
         </span>
       </div>
       {showDate && (
         <div className="flex items-center gap-1.5">
-          <span className="text-sm text-muted-foreground">Assigned on:</span>
-          <span className="text-sm text-slate-200" title={formatFullDateTime(assignedAt)}>
+          <span className="text-xs text-muted-foreground sm:text-sm">Assigned on:</span>
+          <span className="text-xs text-slate-200 sm:text-sm" title={formatFullDateTime(assignedAt)}>
             {formatAssignedDate(assignedAt)}
           </span>
         </div>
@@ -1251,8 +1251,8 @@ export default function Dashboard() {
       <main className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")}>
         <header className={clsx("flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between", isTasksPage ? "mb-6" : "mb-10")}>
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-white mb-2">{isTasksPage ? 'Your Tasks' : <>Hi, <span className="text-emerald-500">{user?.name || 'User'}</span></>}</h1>
-            <p className="text-slate-400 text-sm font-medium">
+            <h1 className={clsx("font-bold text-white mb-2", isTasksPage ? "text-xl sm:text-2xl" : "text-2xl")}>{isTasksPage ? 'Your Tasks' : <>Hi, <span className="text-emerald-500">{user?.name || 'User'}</span></>}</h1>
+            <p className={clsx("text-slate-400 font-medium", isTasksPage ? "text-xs sm:text-sm" : "text-sm")}>
               {isTasksPage ? 'Manage tasks, track progress, and keep your team in sync.' : isPendingApproval
                 ? "Your account is awaiting admin approval. You'll get full access once your account is approved."
                 : 'Here are your active tasks for today.'}
@@ -1496,7 +1496,7 @@ export default function Dashboard() {
           {/* Add Task Form Section */}
           {user?.role?.toLowerCase() === 'admin' && (
           <div id="create-task-form" ref={createTaskFormRef} className="scroll-mt-6 bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 shadow-lg mb-5">
-            <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2 sm:text-lg">
               <Plus className="w-5 h-5 text-emerald-400" /> Create Task
             </h2>
             
@@ -1509,7 +1509,7 @@ export default function Dashboard() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 {/* Row 1 Col 1: Task Title */}
                 <div className="col-span-12 lg:col-span-4">
-                  <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Task Title</label>
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Task Title</label>
                   <textarea
                     required
                     rows={3}
@@ -1524,7 +1524,7 @@ export default function Dashboard() {
                 {/* Row 1 Col 2: Description */}
                 <div className="col-span-12 lg:col-span-5">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider block">Description</label>
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block sm:text-sm">Description</label>
                     <button
                       type="button"
                       onClick={handleGenerateAiDescription}
@@ -1556,7 +1556,7 @@ export default function Dashboard() {
 
                 {/* Row 1 Col 3: Status */}
                 <div className="col-span-12 lg:col-span-3 relative" ref={statusRef}>
-                  <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Status</label>
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Status</label>
                   <button
                     type="button"
                     onClick={() => setIsStatusOpen(!isStatusOpen)}
@@ -1594,7 +1594,7 @@ export default function Dashboard() {
 
                 {/* Row 2 Col 1: Assign To */}
                 <div className="col-span-12 lg:col-span-4">
-                  <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Assign To</label>
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Assign To</label>
                   <AssigneeMultiSelect
                     idPrefix="create-task-assign"
                     users={usersList}
@@ -1607,7 +1607,7 @@ export default function Dashboard() {
 
                 {/* Row 2 Col 2: Due Date */}
                 <div className="col-span-12 lg:col-span-5">
-                  <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Due Date</label>
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Due Date</label>
                   <div className="date-input-wrapper">
                     <input
                       type="date"
@@ -1623,7 +1623,7 @@ export default function Dashboard() {
 
                 {/* Row 2 Col 3: Add Task Button */}
                 <div className="col-span-12 lg:col-span-3">
-                  <label className="hidden lg:block text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 invisible select-none">Action</label>
+                  <label className="hidden lg:block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 invisible select-none sm:text-sm">Action</label>
                   <button
                     type="submit"
                     disabled={isAddingTask || !title.trim()}
@@ -1649,7 +1649,7 @@ export default function Dashboard() {
               <div className="flex flex-col gap-4 mb-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-xl font-bold">{isTasksPage ? 'Task list' : 'Your Tasks'}</h2>
+                    <h2 className="text-lg font-bold sm:text-xl">{isTasksPage ? 'Task list' : 'Your Tasks'}</h2>
                     {refreshingTasks && (
                       <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
@@ -1663,7 +1663,7 @@ export default function Dashboard() {
                         key={f} 
                         onClick={() => setFilter(f)} 
                         className={clsx(
-                          "px-3.5 py-1.5 text-sm font-semibold rounded-full border transition flex items-center gap-2", 
+                          "px-3.5 py-1.5 text-xs font-semibold rounded-full border transition flex items-center gap-2 sm:text-sm", 
                           filter === f 
                             ? clsx(
                                 f === 'All' && "bg-slate-800 text-white border-slate-800",
@@ -1705,7 +1705,7 @@ export default function Dashboard() {
                     <button
                       type="button"
                       onClick={() => setIsSortOpen(!isSortOpen)}
-                      className="w-full flex items-center justify-between bg-slate-800 border border-slate-700/80 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 outline-none transition-colors"
+                      className="w-full flex items-center justify-between bg-slate-800 border border-slate-700/80 rounded-xl px-4 py-2.5 text-xs font-medium text-slate-200 outline-none transition-colors sm:text-sm"
                     >
                       <span>{sortOrder === 'latest' ? 'Latest First' : 'Oldest First'}</span>
                       <ChevronDown className={clsx("w-4 h-4 transition-transform text-slate-400", isSortOpen && "rotate-180")} />
@@ -1853,8 +1853,8 @@ export default function Dashboard() {
                             </>
                           ) : (
                             <div className="pb-2">
-                              <h3 className="text-md font-semibold text-white break-words">{task.title}</h3>
-                              {task.description && <p className="text-sm text-slate-400 mt-1 break-words">{task.description}</p>}
+                              <h3 className="text-sm font-semibold text-white break-words sm:text-md">{task.title}</h3>
+                              {task.description && <p className="text-xs text-slate-400 mt-1 break-words sm:text-sm">{task.description}</p>}
                             </div>
                           )}
                           <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_220px]">
@@ -1923,14 +1923,14 @@ export default function Dashboard() {
                               <button 
                                 type="button"
                                 onClick={cancelEditing} 
-                                className="flex-1 sm:flex-none min-h-11 sm:min-w-24 px-4 text-sm font-semibold rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600 transition"
+                                className="flex-1 sm:flex-none min-h-11 sm:min-w-24 px-4 text-xs font-semibold rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600 transition sm:text-sm"
                               >
                                 Cancel
                               </button>
                               <button 
                                 type="submit" 
                                 disabled={isUpdating}
-                                className="flex-1 sm:flex-none min-h-11 sm:min-w-24 px-4 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 sm:flex-none min-h-11 sm:min-w-24 px-4 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed sm:text-sm"
                               >
                                 {isUpdating ? <Loader2 className="w-3 h-3 animate-spin"/> : <Save className="w-3.5 h-3.5"/>}
                                 Save
@@ -1942,17 +1942,17 @@ export default function Dashboard() {
                         <>
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3 min-w-0">
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-base font-semibold text-white break-words">
+                            <h3 className="text-sm font-semibold text-white break-words sm:text-base">
                               {task.title}
                             </h3>
                             {task.description && (
-                              <p className={clsx("text-[13px] leading-relaxed mt-0.5 break-words text-slate-300", !isExpanded && "line-clamp-2")}>
+                              <p className={clsx("text-xs leading-relaxed mt-0.5 break-words text-slate-300 sm:text-[13px]", !isExpanded && "line-clamp-2")}>
                                 {task.description}
                               </p>
                             )}
                             <div className="mt-2 flex flex-wrap items-center gap-2">
                                 <span className={clsx(
-                                  "text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap",
+                                  "text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap sm:text-xs",
                                   "border",
                                   isOverdue && "bg-red-500/10 text-red-300 border-red-500/20",
                                   !isOverdue && task.status === "Pending" && "bg-amber-500/10 text-amber-300 border-amber-500/20",
@@ -1961,13 +1961,13 @@ export default function Dashboard() {
                                 )}>
                                   {isOverdue ? "Overdue" : task.status}
                                 </span>
-                                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full border bg-slate-800 text-slate-100 border-slate-700">
+                                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full border bg-slate-800 text-slate-100 border-slate-700 sm:text-xs">
                                   <span className="text-slate-400 shrink-0">Assigned To:</span>
                                   <AvatarStack users={taskAssignees} showSingleUserName />
                                 </div>
                                 {task.dueDate && (
                                   <div className={clsx(
-                                    "flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full border shrink-0",
+                                    "flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-full border shrink-0 sm:text-xs",
                                     isOverdue ? "bg-red-500/20 text-red-100 border-red-500/30" : "bg-slate-800 text-slate-100 border-slate-700"
                                   )}>
                                     Due: {new Date(task.dueDate).toLocaleDateString()}
@@ -1975,7 +1975,7 @@ export default function Dashboard() {
                                 )}
                                 {/* Urgency Badge (Only if not overdue) */}
                                 {isDueSoon && !isOverdue && (
-                                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full animate-pulse w-100 sm:w-auto mt-1 sm:mt-0 bg-amber-500/20 text-amber-100 border border-amber-500/30">
+                                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-full animate-pulse w-100 sm:w-auto mt-1 sm:mt-0 bg-amber-500/20 text-amber-100 border border-amber-500/30 sm:text-xs">
                                     ⚠️ {diffDays === 0 ? "Due Today" : "1 day left"} 
                                   </div>
                                 )}
@@ -2041,7 +2041,7 @@ export default function Dashboard() {
                             "overflow-hidden min-w-0 transition-opacity duration-300 motion-reduce:transition-none",
                             isExpanded ? "opacity-100" : "opacity-0"
                           )}>
-                            <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-3 text-sm">
+                            <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-3 text-xs sm:text-sm">
                               <AssignedBy task={task} showDate />
                               <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-slate-400">
                                 <span>Assigned to:</span>
@@ -2095,17 +2095,17 @@ export default function Dashboard() {
                       <button
                         disabled={currentPage === 1}
                         onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition disabled:opacity-50 disabled:cursor-not-allowed sm:text-sm"
                       >
                         Previous
                       </button>
-                      <span className="text-sm font-medium text-slate-400">
+                      <span className="text-xs font-medium text-slate-400 sm:text-sm">
                         Page {currentPage} of {totalPages}
                       </span>
                       <button
                         disabled={currentPage === totalPages}
                         onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        className="px-4 py-2 text-sm font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition disabled:opacity-50 disabled:cursor-not-allowed sm:text-sm"
                       >
                         Next
                       </button>

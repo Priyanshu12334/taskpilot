@@ -387,8 +387,8 @@ export default function ContactUs() {
       <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10">
         {/* Page Header */}
         <header className="mb-8">
-          <h1 className="text-2xl font-bold text-white mb-2">Support & Contact</h1>
-          <p className="text-slate-400 text-sm font-medium">
+          <h1 className="text-xl font-bold text-white mb-2 sm:text-2xl">Support & Contact</h1>
+          <p className="text-slate-400 text-xs font-medium sm:text-sm">
             Have a question, found an issue, or need help with TaskPilot? Reach out to us and we'll be happy to help.
           </p>
         </header>
@@ -397,12 +397,12 @@ export default function ContactUs() {
         <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-7 mb-10 shadow-lg relative overflow-hidden">
           <div className="max-w-3xl">
             <div className="flex items-center gap-2.5 mb-2">
-              <h3 className="text-xl font-bold text-white tracking-tight">Need Help?</h3>
+              <h3 className="text-lg font-bold text-white tracking-tight sm:text-xl">Need Help?</h3>
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
                 Support Center
               </span>
             </div>
-            <p className="text-sm text-slate-300 font-medium leading-relaxed mb-3">
+            <p className="text-xs text-slate-300 font-medium leading-relaxed mb-3 sm:text-sm">
               Have a question, found an issue, or need assistance with your TaskPilot account? Send us a message and our team will get back to you.
             </p>
           </div>
@@ -410,7 +410,7 @@ export default function ContactUs() {
 
         {/* SUPPORT OPTIONS CARDS */}
         <div className="mb-12">
-          <h2 className="text-xl font-bold text-white mb-6">Choose a Support Category</h2>
+          <h2 className="text-lg font-bold text-white mb-6 sm:text-xl">Choose a Support Category</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {supportOptions.map((opt) => {
               const IconComp = opt.icon;
@@ -424,16 +424,16 @@ export default function ContactUs() {
                       <div className={clsx("w-10 h-10 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 shadow-inner shrink-0", opt.badgeColor)}>
                         <IconComp className="w-5 h-5" />
                       </div>
-                      <h3 className="text-base font-bold text-white leading-tight">{opt.title}</h3>
+                      <h3 className="text-sm font-bold text-white leading-tight sm:text-base">{opt.title}</h3>
                     </div>
-                    <p className="text-slate-400 text-sm font-medium leading-relaxed mb-6">
+                    <p className="text-slate-400 text-xs font-medium leading-relaxed mb-6 sm:text-sm">
                       {opt.description}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCardClick(opt.type)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition-colors flex items-center justify-center gap-2 group-hover:text-white border border-slate-700/50"
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center justify-center gap-2 group-hover:text-white border border-slate-700/50 sm:text-sm"
                   >
                     <span>Contact Support</span>
                     <ArrowUpRight className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
@@ -451,7 +451,7 @@ export default function ContactUs() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-6 border-b border-slate-800">
               <div>
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
-                  <h2 className="text-xl font-bold text-white">Received Support Messages</h2>
+                  <h2 className="text-lg font-bold text-white sm:text-xl">Received Support Messages</h2>
                   {unreadMessagesCount > 0 && (
                     <span className="text-[10px] sm:text-xs bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 sm:px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 shrink-0 whitespace-nowrap">
                       <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
@@ -538,7 +538,7 @@ export default function ContactUs() {
             ) : adminMessages.length === 0 ? (
               <div className="p-12 text-center border-2 border-dashed border-slate-800 rounded-xl text-slate-400">
                 <Inbox className="w-10 h-10 mx-auto mb-3 opacity-30 text-slate-500" />
-                <p className="text-base font-bold text-slate-300 mb-1">
+                <p className="text-sm font-bold text-slate-300 mb-1 sm:text-base">
                   {searchQuery || adminFilter !== 'All' || statusFilter !== 'All' ? 'No support messages found' : 'No support messages yet'}
                 </p>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
@@ -682,7 +682,7 @@ export default function ContactUs() {
               {/* Modal Header */}
               <div className="flex items-center justify-between pb-4 border-b border-slate-800">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-bold text-white tracking-tight">Message Details</h3>
+                  <h3 className="text-base font-bold text-white tracking-tight sm:text-lg">Message Details</h3>
                   {getQueryBadge(selectedMessage.queryType)}
                   {selectedMessage.status === 'resolved' ? (
                     <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
@@ -709,7 +709,7 @@ export default function ContactUs() {
                 <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="font-bold text-white text-base">{selectedMessage.name}</span>
+                      <span className="font-bold text-white text-sm sm:text-base">{selectedMessage.name}</span>
                       {getRoleBadge(selectedMessage.role || selectedMessage.sender?.role)}
                     </div>
                     <p className="text-xs text-slate-400 font-medium">{selectedMessage.email}</p>
@@ -722,13 +722,13 @@ export default function ContactUs() {
                 {/* Subject */}
                 <div>
                   <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1 block">Subject</label>
-                  <h4 className="text-base font-bold text-white">{selectedMessage.subject}</h4>
+                  <h4 className="text-sm font-bold text-white sm:text-base">{selectedMessage.subject}</h4>
                 </div>
 
                 {/* Message Body */}
                 <div>
                   <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">Message</label>
-                  <div className="bg-slate-800/80 border border-slate-700/60 rounded-xl p-4 text-slate-200 text-sm leading-relaxed whitespace-pre-wrap font-sans">
+                  <div className="bg-slate-800/80 border border-slate-700/60 rounded-xl p-4 text-slate-200 text-xs leading-relaxed whitespace-pre-wrap font-sans sm:text-sm">
                     {selectedMessage.message}
                   </div>
                 </div>
@@ -806,7 +806,7 @@ export default function ContactUs() {
                   <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">Delete this support message?</h3>
+                  <h3 className="text-sm font-bold text-white sm:text-base">Delete this support message?</h3>
                   <p className="text-xs text-slate-400 mt-1 leading-relaxed">This action cannot be undone.</p>
                 </div>
               </div>
@@ -838,7 +838,7 @@ export default function ContactUs() {
           {/* Contact Form Column (2 Cols on Desktop) */}
           <div className="lg:col-span-2 bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col justify-between h-full">
             <div className="mb-6">
-              <h2 className="text-xl font-bold text-white mb-1">Send Us a Message</h2>
+              <h2 className="text-lg font-bold text-white mb-1 sm:text-xl">Send Us a Message</h2>
               <p className="text-xs text-slate-400 font-medium">Fill in the details below and we'll get back to you.</p>
               {isPendingUser && (
                 <p className="mt-2 text-xs text-yellow-300">
@@ -852,14 +852,14 @@ export default function ContactUs() {
                 <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-4 border border-emerald-500/40">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-bold text-white mb-2">Message Sent Successfully!</h3>
-                <p className="text-sm text-slate-300 font-medium max-w-md mx-auto mb-6">
+                <h3 className="text-base font-bold text-white mb-2 sm:text-lg">Message Sent Successfully!</h3>
+                <p className="text-xs text-slate-300 font-medium max-w-md mx-auto mb-6 sm:text-sm">
                   Thank you for reaching out. We have received your query and will respond as soon as possible.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSubmitted(false)}
-                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition-colors shadow-lg"
+                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors shadow-lg sm:text-sm"
                 >
                   Send Another Message
                 </button>
@@ -874,7 +874,7 @@ export default function ContactUs() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Full Name
                     </label>
                     <input
@@ -888,7 +888,7 @@ export default function ContactUs() {
                   </div>
 
                   <div>
-                    <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Email Address
                     </label>
                     <input
@@ -904,7 +904,7 @@ export default function ContactUs() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Query Type
                     </label>
                     <div className="relative">
@@ -924,7 +924,7 @@ export default function ContactUs() {
                   </div>
 
                   <div>
-                    <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Subject
                     </label>
                     <input
@@ -939,7 +939,7 @@ export default function ContactUs() {
                 </div>
 
                 <div>
-                  <label className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                     Message
                   </label>
                   <textarea
@@ -955,7 +955,7 @@ export default function ContactUs() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed sm:text-sm"
                 >
                   {isSubmitting ? (
                     <>
@@ -976,7 +976,7 @@ export default function ContactUs() {
           {/* CONTACT INFORMATION CARD */}
           <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col justify-between h-full">
             <div>
-              <h2 className="text-xl font-bold text-white mb-6">Get in touch</h2>
+              <h2 className="text-lg font-bold text-white mb-6 sm:text-xl">Get in touch</h2>
 
 
               {/* Contact Links */}
@@ -1010,7 +1010,7 @@ export default function ContactUs() {
                   <div className="min-w-0 flex-1 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Portfolio</p>
-                      <p className="text-sm font-medium text-slate-200 transition-colors">
+                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
                         Priyanshu Suyal
                       </p>
                     </div>
@@ -1031,7 +1031,7 @@ export default function ContactUs() {
                   <div className="min-w-0 flex-1 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">GitHub</p>
-                      <p className="text-sm font-medium text-slate-200 transition-colors">
+                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
                         Priyanshu12334
                       </p>
                     </div>
@@ -1052,7 +1052,7 @@ export default function ContactUs() {
                   <div className="min-w-0 flex-1 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">LinkedIn</p>
-                      <p className="text-sm font-medium text-slate-200 transition-colors">
+                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
                         Priyanshu Suyal
                       </p>
                     </div>

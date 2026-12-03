@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useNavigate, Link, Navigate } from 'react-router-dom'
-import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff, X } from 'lucide-react'
+import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff } from 'lucide-react'
 import clsx from 'clsx'
 import api, { wakeServer } from '../services/api'
 
@@ -18,7 +18,6 @@ export default function Login() {
   const timer3sRef = useRef(null)
   const timer8sRef = useRef(null)
   const overlayDelayRef = useRef(null)
-  const abortControllerRef = useRef(null)
   const previousActiveElementRef = useRef(null)
   const cardRef = useRef(null)
 
@@ -52,17 +51,7 @@ export default function Login() {
     hideOverlay()
   }, [clearTimers, hideOverlay])
 
-  const handleCancel = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-    }
-    resetWaitState()
-  }, [resetWaitState])
-
   const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Escape' && showOverlay) {
-      handleCancel()
-    }
     if (e.key === 'Tab' && showOverlay && cardRef.current) {
       const focusableElements = cardRef.current.querySelectorAll(
         'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -77,7 +66,7 @@ export default function Login() {
         firstElement.focus()
       }
     }
-  }, [showOverlay, handleCancel])
+  }, [showOverlay])
 
   useEffect(() => {
     if (showOverlay) {
@@ -109,9 +98,6 @@ export default function Login() {
 
     return () => {
       clearTimers()
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort()
-      }
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('pageshow', handlePageshow)
     }
@@ -132,8 +118,6 @@ export default function Login() {
     e.preventDefault()
     setError(null)
 
-    abortControllerRef.current = new AbortController()
-
     overlayDelayRef.current = setTimeout(() => {
       setShowOverlay(true)
     }, 400)
@@ -147,7 +131,7 @@ export default function Login() {
     }, 8000)
 
     try {
-      const result = await login(email, password, abortControllerRef.current.signal)
+      const result = await login(email, password)
       
       clearTimers()
       hideOverlay()
@@ -160,10 +144,6 @@ export default function Login() {
       }
     } catch (err) {
       clearTimers()
-      if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') {
-        resetWaitState()
-        return
-      }
       setError(err.response?.data?.message || 'Login failed')
       resetWaitState()
     }
@@ -287,30 +267,15 @@ export default function Login() {
             tabIndex={-1}
             className="relative w-full max-w-xs rounded-2xl border border-slate-800 bg-slate-900/90 px-6 py-5 shadow-xl text-center transition-all duration-300 motion-reduce:transition-none"
           >
-            <div className="mx-auto mb-3 flex h-8 w-8 items-center justify-center">
-              <svg className="h-8 w-8 animate-spin motion-reduce:animate-none text-emerald-600" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <div className="relative z-10 isolate mx-auto mb-3 flex h-12 w-12 shrink-0 items-center justify-center overflow-visible will-change-transform [transform:translateZ(0)]">
+              <div className="h-8 w-8 box-border rounded-full border-[3px] border-solid border-emerald-600/25 border-t-emerald-500 animate-spin motion-reduce:animate-none" />
             </div>
             <p
-              className="text-sm font-medium text-white min-h-[20px] transition-all duration-300 motion-reduce:transition-none"
+              className="text-center text-sm font-medium text-white min-h-[20px] transition-opacity duration-300 motion-reduce:transition-none"
               id="wait-message"
             >
               {getWaitMessage()}
             </p>
-            {waitStage === 2 && (
-              <p className="mt-2 text-xs text-slate-400 animate-pulse motion-reduce:animate-none">
-                Waking up the server, this can take a moment...
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="mt-4 text-sm text-slate-400 hover:text-slate-200 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 rounded"
-            >
-              Cancel
-            </button>
           </div>
         </div>
       )}

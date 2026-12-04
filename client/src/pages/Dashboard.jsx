@@ -7,6 +7,7 @@ import { socket } from '../socket';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
+import LogoutOverlay from '../components/LogoutOverlay';
 import AvatarStack from '../components/AvatarStack';
 import AssigneeMultiSelect from '../components/AssigneeMultiSelect';
 import PendingApprovalBanner from '../components/PendingApprovalBanner';
@@ -446,6 +447,7 @@ export default function Dashboard() {
   }
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(null);
   const [tasks, setTasks] = useState(cachedTasks || []);
   const [expandedTaskIds, setExpandedTaskIds] = useState(() => new Set());
   const [deletingTaskIds, setDeletingTaskIds] = useState(() => new Set());
@@ -1219,23 +1221,29 @@ export default function Dashboard() {
 
   const handleLogout = async () => {
     if (!window.confirm("Are you sure you want to log out?")) return;
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
+    setLogoutError(null);
+    const start = Date.now();
     try {
       await api.post('/auth/logout');
-    } catch (error) {} 
-    finally {
-      // Clear cache on logout
-      cachedTasks = null;
-      cachedStats = null;
-      cachedTotalPages = null;
-      cachedWeeklyActivity = null;
-      cachedTasksRequestKey = null;
-      cachedTasksAt = 0;
-      setTimeout(() => {
-        logout();
-        navigate('/login', { replace: true });
-      }, 600);
+    } catch (error) {
+      setIsLoggingOut(false);
+      setLogoutError(error.response?.data?.message || 'Logout failed. Please try again.');
+      return;
     }
+    // Clear cache on logout
+    cachedTasks = null;
+    cachedStats = null;
+    cachedTotalPages = null;
+    cachedWeeklyActivity = null;
+    cachedTasksRequestKey = null;
+    cachedTasksAt = 0;
+    const remaining = Math.max(0, 800 - (Date.now() - start));
+    setTimeout(() => {
+      logout();
+      navigate('/login', { replace: true });
+    }, remaining);
   };
 
   return (
@@ -1338,8 +1346,8 @@ export default function Dashboard() {
           <>
             {!isTasksPage && <>
             {showColdStartNotice && (loadingTasks || loadingWeekly) && (
-              <p className="mb-3 text-xs font-medium text-slate-400">
-                Waking up the server, this can take a moment...
+              <p className="mb-3 text-xs font-medium text-emerald-300 animate-pulse motion-reduce:animate-none">
+                Connecting to server, please wait...
               </p>
             )}
             {/* Stats Cards Row */}
@@ -1738,8 +1746,8 @@ export default function Dashboard() {
               {loadingTasks ? (
                 <div className="space-y-5">
                   {showColdStartNotice && (
-                    <p className="text-xs font-medium text-slate-400">
-                      Waking up the server, this can take a moment...
+                    <p className="text-xs font-medium text-emerald-300 animate-pulse motion-reduce:animate-none">
+                      Connecting to server, please wait...
                     </p>
                   )}
                   <TaskSkeleton />
@@ -2376,6 +2384,7 @@ export default function Dashboard() {
           </div>
         ))}
       </div>
+      <LogoutOverlay show={isLoggingOut} error={logoutError} />
     </div>
   );
 }

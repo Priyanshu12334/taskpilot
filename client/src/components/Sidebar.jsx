@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   LayoutDashboard, ListTodo, MessageSquare, Settings, Users,
-  X, Menu, Lock, HelpCircle, PanelLeftClose, PanelLeftOpen
+  X, Menu, Lock, HelpCircle, PanelLeft
 } from 'lucide-react';
 import clsx from 'clsx';
 import NotificationDropdown from './NotificationDropdown';
@@ -26,14 +26,20 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
   const content = (isActive, showDisabledIcon = disabled) => (
     <>
       <div className={clsx(
-        "w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200 group-hover:scale-110",
+        "w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200 group-hover:scale-110 shrink-0",
         isActive ? "text-white" : "text-slate-500 group-hover:text-slate-300"
       )}>
         <Icon className="w-5 h-5 shrink-0" />
       </div>
-      <span className={clsx("flex-1 text-[13px] font-medium tracking-wide text-left", collapsed && "hidden")}>{label}</span>
-      {showDisabledIcon && !collapsed && (
-        <div className="bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto">
+      <span className={clsx(
+        "flex-1 min-w-0 text-[13px] font-medium tracking-wide text-left overflow-hidden whitespace-nowrap transition-opacity duration-300 ease-in-out motion-reduce:transition-none",
+        collapsed ? "opacity-0" : "opacity-100"
+      )}>{label}</span>
+      {showDisabledIcon && (
+        <div className={clsx(
+          "bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto shrink-0 overflow-hidden transition-all duration-300 ease-in-out motion-reduce:transition-none",
+          collapsed ? "opacity-0 w-0 p-0 border-0" : "opacity-100"
+        )}>
           <Lock className="w-3.5 h-3.5 text-slate-500" />
         </div>
       )}
@@ -50,8 +56,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
           tabIndex={-1}
           title="Available after approval"
           className={clsx(
-            "relative flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-50 cursor-not-allowed pointer-events-none",
-            collapsed ? "justify-center px-1.5" : "gap-2.5 px-3"
+            "relative flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-50 cursor-not-allowed pointer-events-none gap-2.5 px-3"
           )}
         >
           {content(false, false)}
@@ -73,8 +78,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
           aria-label={`${label} locked: ${lockedMessage}`}
           title={collapsed ? `${label}: ${lockedMessage}` : undefined}
           className={clsx(
-            "flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-all duration-200",
-            collapsed ? "justify-center px-1.5" : "gap-2.5 px-3"
+            "flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-all duration-200 gap-2.5 px-3"
           )}
         >
           {content(false)}
@@ -96,8 +100,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
         title={collapsed ? label : undefined}
         className={({ isActive }) =>
           clsx(
-            'group flex items-center w-full py-1.5 rounded-xl transition-all duration-200 select-none border-l-1 border-transparent',
-            collapsed ? 'justify-center px-1.5' : 'gap-2.5 px-3',
+            'group flex items-center w-full py-1.5 rounded-xl transition-all duration-200 select-none border-l-1 border-transparent gap-2.5 px-3',
             isActive
               ? 'bg-gradient-to-r from-white/5 to-transparent text-white border-l-white/5 shadow-sm'
               : 'text-slate-500 hover:text-white hover:bg-white/5'
@@ -120,7 +123,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
     )}>
       <div className={clsx("flex min-w-0 items-center group", mobileDrawer && "gap-2", collapsed ? "w-full justify-center" : "flex-1")}>
         <div className={clsx(
-          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none",
+          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-in-out motion-reduce:transition-none",
           collapsed || mobileDrawer ? "w-9 opacity-100" : "w-0 opacity-0"
         )} aria-hidden={!collapsed && !mobileDrawer}>
           <div className="absolute inset-0 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
@@ -129,7 +132,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
         <div
           aria-hidden={collapsed}
           className={clsx(
-            "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-[250ms] ease-in-out motion-reduce:transition-none",
+            "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-300 ease-in-out motion-reduce:transition-none",
             collapsed ? "w-0 opacity-0" : "w-32 opacity-100"
           )}
         >
@@ -154,7 +157,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
           >
-            {collapsed ? <PanelLeftOpen className="h-5 w-6" /> : <PanelLeftClose className="h-5 w-6" />}
+            <PanelLeft className="h-5 w-6" />
           </button>
         )}
       </div>
@@ -198,11 +201,10 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
         aria-label="Open profile settings"
         title={collapsed ? 'Profile settings' : undefined}
         className={clsx(
-          "flex w-full items-center rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70",
-          collapsed ? "justify-center p-1.5" : "gap-2.5 p-1.5"
+          "flex w-full items-center rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 gap-2.5 p-1.5"
         )}
       >
-        <div className="relative">
+        <div className="relative shrink-0">
           <UserAvatar
             user={user}
             size="md"
@@ -210,12 +212,15 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
             photoClassName={getRoleDetails(user?.role).sidebarAvatarClass}
           />
         </div>
-        {!collapsed && <div className="min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 transition-colors duration-200 group-hover:bg-slate-700/30">
+        <div className={clsx(
+          "min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 overflow-hidden whitespace-nowrap transition-opacity duration-300 ease-in-out motion-reduce:transition-none",
+          collapsed ? "opacity-0" : "opacity-100"
+        )}>
           <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
-          <p className={clsx("text-[10px] font-bold uppercase tracking-wider", getRoleDetails(user?.role).textClass)}>
+          <p className={clsx("text-[10px] font-bold uppercase tracking-wider truncate", getRoleDetails(user?.role).textClass)}>
             {getRoleDetails(user?.role).displayLabel}
           </p>
-        </div>}
+        </div>
       </button>
 
     </div>
@@ -349,7 +354,7 @@ export default function Sidebar() {
 
       {/* Desktop Sidebar */}
       <nav className={clsx(
-        'hidden sm:flex shrink-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col sticky top-0 h-screen z-50 transition-[width] duration-200 ease-in-out motion-reduce:transition-none',
+        'hidden sm:flex shrink-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col sticky top-0 h-screen z-50 transition-[width] duration-300 ease-in-out motion-reduce:transition-none',
         collapsed ? 'w-20' : 'w-64'
       )}>
         <SidebarContent

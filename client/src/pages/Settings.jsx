@@ -6,11 +6,13 @@ import api from '../services/api';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
+import LogoutOverlay from '../components/LogoutOverlay';
 
 export default function Settings() {
   const { user, updateUserData, logout } = useAuth();
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoToast, setPhotoToast] = useState(null);
   const photoInputRef = useRef(null);
@@ -89,9 +91,22 @@ export default function Settings() {
 
   const handleLogout = async () => {
     if (!window.confirm('Are you sure you want to log out?')) return;
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
-    try { await api.post('/auth/logout'); } catch {}
-    finally { setTimeout(() => { logout(); navigate('/login', { replace: true }); }, 600); }
+    setLogoutError(null);
+    const start = Date.now();
+    try {
+      await api.post('/auth/logout');
+    } catch (err) {
+      setIsLoggingOut(false);
+      setLogoutError(err.response?.data?.message || 'Logout failed. Please try again.');
+      return;
+    }
+    const remaining = Math.max(0, 800 - (Date.now() - start));
+    setTimeout(() => {
+      logout();
+      navigate('/login', { replace: true });
+    }, remaining);
   };
 
   const showPhotoToast = (toast) => {
@@ -166,6 +181,8 @@ export default function Settings() {
           {photoToast.text}
         </div>
       )}
+
+      <LogoutOverlay show={isLoggingOut} error={logoutError} />
 
       <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-12 p-5 sm:p-12 relative z-10">
         <div className="mx-auto w-full max-w-[740px]">

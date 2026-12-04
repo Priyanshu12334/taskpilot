@@ -153,7 +153,7 @@ export default function Landing() {
             data-reveal
             data-delay="140"
           >
-            <Link to="/register" className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-700 to-emerald-600 hover:from-emerald-500 hover:to-emerald-400 text-white font-semibold px-5 py-2.5 sm:px-6 sm:py-3 rounded-full transition-all shadow-md hover:shadow-emerald-700 active:scale-95 text-xs sm:text-base shrink-0">
+            <Link to="/register" className="inline-flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 text-white font-semibold px-5 py-2.5 sm:px-6 sm:py-3 rounded-full transition-all shadow-md active:scale-95 text-xs sm:text-base shrink-0">
               Get Started
               <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 opacity-80" />
             </Link>

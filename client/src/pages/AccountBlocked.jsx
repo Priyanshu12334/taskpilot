@@ -1,22 +1,34 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, LogOut, MessageCircle, Mail } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../services/api';
+import LogoutOverlay from '../components/LogoutOverlay';
 
 export default function AccountBlocked() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(null);
 
   const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setLogoutError(null);
+    const start = Date.now();
     try {
       await api.post('/auth/logout');
-    } catch (err) {}
-    finally {
+    } catch (err) {
+      setIsLoggingOut(false);
+      setLogoutError(err.response?.data?.message || 'Logout failed. Please try again.');
+      return;
+    }
+    const remaining = Math.max(0, 800 - (Date.now() - start));
+    setTimeout(() => {
       logout();
       navigate('/login', { replace: true });
-    }
+    }, remaining);
   };
 
   return (
@@ -63,7 +75,8 @@ export default function AccountBlocked() {
 
         <button
           onClick={handleLogout}
-          className="w-full py-4 bg-red-600 hover:bg-red-500 text-white font-black rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg shadow-red-600/20"
+          disabled={isLoggingOut}
+          className="w-full py-4 bg-red-600 hover:bg-red-500 text-white font-black rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg shadow-red-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <LogOut className="w-5 h-5" />
           Sign Out of Account
@@ -74,6 +87,8 @@ export default function AccountBlocked() {
       <p className="mt-8 text-slate-600 text-[10px] font-black uppercase tracking-[0.2em] opacity-40">
         TaskPilot Security Protocol v2.4.0
       </p>
+
+      <LogoutOverlay show={isLoggingOut} error={logoutError} />
 
     </div>
   );

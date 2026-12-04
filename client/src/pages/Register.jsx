@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, User as UserIcon, ArrowRight, Loader2, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, User as UserIcon, Loader2, Eye, EyeOff } from 'lucide-react';
 import clsx from 'clsx';
 import api, { wakeServer } from '../services/api';
 
@@ -13,76 +13,19 @@ export default function Register() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
-  const [waitStage, setWaitStage] = useState(0);
-  const [showOverlay, setShowOverlay] = useState(false);
-  
+  const [isLoading, setIsLoading] = useState(false);
+  const [showSlowMessage, setShowSlowMessage] = useState(false);
+
   const navigate = useNavigate();
 
-  const timer3sRef = useRef(null);
-  const timer8sRef = useRef(null);
-  const overlayDelayRef = useRef(null);
-  const previousActiveElementRef = useRef(null);
-  const cardRef = useRef(null);
+  const slowTimerRef = useRef(null);
 
-  const clearTimers = useCallback(() => {
-    if (timer3sRef.current) {
-      clearTimeout(timer3sRef.current);
-      timer3sRef.current = null;
+  const clearSlowTimer = () => {
+    if (slowTimerRef.current) {
+      clearTimeout(slowTimerRef.current);
+      slowTimerRef.current = null;
     }
-    if (timer8sRef.current) {
-      clearTimeout(timer8sRef.current);
-      timer8sRef.current = null;
-    }
-    if (overlayDelayRef.current) {
-      clearTimeout(overlayDelayRef.current);
-      overlayDelayRef.current = null;
-    }
-  }, []);
-
-  const hideOverlay = useCallback(() => {
-    setShowOverlay(false);
-    if (previousActiveElementRef.current) {
-      previousActiveElementRef.current.focus();
-      previousActiveElementRef.current = null;
-    }
-    document.body.style.overflow = '';
-  }, []);
-
-  const resetWaitState = useCallback(() => {
-    setWaitStage(0);
-    clearTimers();
-    hideOverlay();
-  }, [clearTimers, hideOverlay]);
-
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Tab' && showOverlay && cardRef.current) {
-      const focusableElements = cardRef.current.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      if (e.shiftKey && document.activeElement === firstElement) {
-        e.preventDefault();
-        lastElement.focus();
-      } else if (!e.shiftKey && document.activeElement === lastElement) {
-        e.preventDefault();
-        firstElement.focus();
-      }
-    }
-  }, [showOverlay]);
-
-  useEffect(() => {
-    if (showOverlay) {
-      previousActiveElementRef.current = document.activeElement;
-      document.body.style.overflow = 'hidden';
-      cardRef.current?.focus();
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.body.style.overflow = '';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showOverlay, handleKeyDown]);
+  };
 
   useEffect(() => {
     wakeServer();
@@ -100,14 +43,15 @@ export default function Register() {
     window.addEventListener('pageshow', handlePageshow);
 
     return () => {
-      clearTimers();
+      clearSlowTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageshow);
     };
-  }, [clearTimers]);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError(null);
     setSuccessMsg(null);
 
@@ -117,41 +61,32 @@ export default function Register() {
       return;
     }
 
-    overlayDelayRef.current = setTimeout(() => {
-      setShowOverlay(true);
-    }, 400);
+    setIsLoading(true);
+    setShowSlowMessage(false);
 
-    timer3sRef.current = setTimeout(() => {
-      setWaitStage(1);
-    }, 3000);
-
-    timer8sRef.current = setTimeout(() => {
-      setWaitStage(2);
-    }, 8000);
+    slowTimerRef.current = setTimeout(() => {
+      setShowSlowMessage(true);
+    }, 5000);
 
     try {
-      const response = await api.post('/auth/register', { name, email, password });
-      
-      clearTimers();
-      hideOverlay();
+      await api.post('/auth/register', { name, email, password });
+
+      clearSlowTimer();
+      setShowSlowMessage(false);
+      setIsLoading(false);
 
       setSuccessMsg("Account successfully created! Redirecting to login...");
-      
+
       setTimeout(() => {
         navigate('/login');
       }, 2000);
 
     } catch (err) {
-      clearTimers();
+      clearSlowTimer();
+      setShowSlowMessage(false);
+      setIsLoading(false);
       setError(err.response?.data?.message || 'Registration failed. Please try again.');
-      resetWaitState();
     }
-  };
-
-  const getWaitMessage = () => {
-    if (waitStage === 0) return 'Creating account...';
-    if (waitStage === 1) return 'Connecting to server...';
-    return 'Waking up the server, this can take a moment...';
   };
 
   return (
@@ -179,10 +114,10 @@ export default function Register() {
                   type="text"
                   required
                   autoComplete="name"
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   placeholder="Your full name"
                   value={name}
@@ -199,10 +134,10 @@ export default function Register() {
                   type="email"
                   required
                   autoComplete="email"
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   placeholder="name@example.com"
                   value={email}
@@ -222,10 +157,10 @@ export default function Register() {
                   required
                   minLength={6}
                   autoComplete="new-password"
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 pr-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   placeholder="Create password"
                   value={password}
@@ -234,10 +169,10 @@ export default function Register() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-500",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -254,10 +189,10 @@ export default function Register() {
                   type={showConfirmPassword ? 'text' : 'password'}
                   required
                   autoComplete="new-password"
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "block h-11 w-full truncate rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 pl-10 pr-10 text-base text-slate-200 placeholder:text-slate-500 outline-none focus:border-emerald-500/60 focus-visible:ring-2 focus-visible:ring-emerald-500/40",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   placeholder="Re-enter password"
                   value={confirmPassword}
@@ -266,10 +201,10 @@ export default function Register() {
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  disabled={showOverlay}
+                  disabled={isLoading}
                   className={clsx(
                     "absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-500",
-                    showOverlay && "opacity-50 cursor-not-allowed"
+                    isLoading && "opacity-50 cursor-not-allowed"
                   )}
                   aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                 >
@@ -287,21 +222,26 @@ export default function Register() {
 
             <button
               type="submit"
-              disabled={showOverlay || successMsg}
-              className="group mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0b0b] disabled:opacity-60 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 shadow-sm shadow-emerald-900/30 ring-1 ring-inset ring-white/10"
+              disabled={isLoading || successMsg}
+              className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium text-white transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0b0b] disabled:opacity-60 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700"
             >
-              {showOverlay ? (
+              {isLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  {waitStage === 0 ? 'Creating account...' : waitStage === 1 ? 'Connecting to server...' : 'Waking up...'}
+                  Creating account...
                 </>
               ) : (
-                <>
-                  Sign Up
-                  <ArrowRight className="h-4 w-4 opacity-80 transition-transform group-hover:translate-x-0.5" />
-                </>
+                'Create account'
               )}
             </button>
+
+            <div className="mt-2 min-h-[16px]">
+              {showSlowMessage && (
+                <p className="text-center text-xs font-medium text-emerald-300 animate-pulse motion-reduce:animate-none">
+                  Connecting to server, please wait...
+                </p>
+              )}
+            </div>
           </div>
         </form>
 
@@ -312,30 +252,6 @@ export default function Register() {
           </Link>
         </p>
       </section>
-
-      {showOverlay && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none"
-          role="status"
-          aria-live="polite"
-        >
-          <div
-            ref={cardRef}
-            tabIndex={-1}
-            className="relative w-full max-w-xs rounded-2xl border border-slate-800 bg-slate-900/90 px-6 py-5 shadow-xl text-center transition-all duration-300 motion-reduce:transition-none"
-          >
-            <div className="relative z-10 isolate mx-auto mb-3 flex h-12 w-12 shrink-0 items-center justify-center overflow-visible will-change-transform [transform:translateZ(0)]">
-              <div className="h-8 w-8 box-border rounded-full border-[3px] border-solid border-emerald-600/25 border-t-emerald-500 animate-spin motion-reduce:animate-none" />
-            </div>
-            <p
-              className="text-center text-sm font-medium text-white min-h-[20px] transition-opacity duration-300 motion-reduce:transition-none"
-              id="wait-message"
-            >
-              {getWaitMessage()}
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

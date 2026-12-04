@@ -529,7 +529,7 @@ export default function AdminUsers() {
 
         <Sidebar />
 
-        <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-0 relative z-10">
+        <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-0 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
           <div className="p-4 sm:p-12 max-w-7xl mx-auto w-full">
 
             {/* Header Section */}

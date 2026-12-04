@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { Clock, LogOut, Loader2, ShieldCheck, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isApprovalPending } from '../utils/roleUtils';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
 export default function PendingApproval() {
   const { logout, user, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   // Auto-redirect once role changes
   useEffect(() => {
@@ -17,6 +19,10 @@ export default function PendingApproval() {
   }, [user, navigate]);
 
   const handleLogout = () => {
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = () => {
     logout();
     navigate('/login');
   };
@@ -101,6 +107,12 @@ export default function PendingApproval() {
           to   { opacity: 1; transform: translateY(0); }
         }
       `}</style>
+
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
     </div>
   );
 }

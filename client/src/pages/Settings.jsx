@@ -7,12 +7,14 @@ import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
 export default function Settings() {
   const { user, updateUserData, logout } = useAuth();
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoToast, setPhotoToast] = useState(null);
   const photoInputRef = useRef(null);
@@ -89,8 +91,12 @@ export default function Settings() {
     }
   };
 
-  const handleLogout = async () => {
-    if (!window.confirm('Are you sure you want to log out?')) return;
+  const handleLogout = () => {
+    if (isLoggingOut) return;
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     setLogoutError(null);
@@ -183,8 +189,13 @@ export default function Settings() {
       )}
 
       <LogoutOverlay show={isLoggingOut} error={logoutError} />
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
 
-      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-12 p-5 sm:p-12 relative z-10">
+      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-12 p-5 sm:p-12 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <div className="mx-auto w-full max-w-[740px]">
           <header className="mb-8">
             <h1 className="text-xl font-bold text-white sm:text-2xl">Account Settings</h1>

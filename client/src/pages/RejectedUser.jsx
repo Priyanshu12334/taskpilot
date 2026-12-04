@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { XCircle, ArrowLeft, Mail, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
 export default function RejectedUser() {
   const navigate = useNavigate();
   const { logout, user } = useAuth();
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const handleLogout = () => {
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = () => {
     logout();
     navigate('/login');
   };
@@ -55,6 +61,12 @@ export default function RejectedUser() {
 
         <p className="mt-8 text-[10px] text-slate-600 font-bold uppercase tracking-[0.2em]">TaskPilot Security Protocol</p>
       </div>
+
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
     </div>
   );
 }

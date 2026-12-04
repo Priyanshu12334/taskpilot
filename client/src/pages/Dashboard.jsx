@@ -8,6 +8,7 @@ import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 import AvatarStack from '../components/AvatarStack';
 import AssigneeMultiSelect from '../components/AssigneeMultiSelect';
 import PendingApprovalBanner from '../components/PendingApprovalBanner';
@@ -448,6 +449,7 @@ export default function Dashboard() {
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [tasks, setTasks] = useState(cachedTasks || []);
   const [expandedTaskIds, setExpandedTaskIds] = useState(() => new Set());
   const [deletingTaskIds, setDeletingTaskIds] = useState(() => new Set());
@@ -1219,8 +1221,12 @@ export default function Dashboard() {
     }
   };
 
-  const handleLogout = async () => {
-    if (!window.confirm("Are you sure you want to log out?")) return;
+  const handleLogout = () => {
+    if (isLoggingOut) return;
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     setLogoutError(null);
@@ -1256,7 +1262,7 @@ export default function Dashboard() {
       <Sidebar />
 
       {/* Main Content Area */}
-      <main className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")}>
+      <main className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <header className={clsx("flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between", isTasksPage ? "mb-6" : "mb-10")}>
           <div className="min-w-0">
             <h1 className={clsx("font-bold text-white mb-2", isTasksPage ? "text-xl sm:text-2xl" : "text-2xl")}>{isTasksPage ? 'Your Tasks' : <>Hi, <span className="text-emerald-500">{user?.name || 'User'}</span></>}</h1>
@@ -1433,7 +1439,7 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="h-44 sm:h-48 w-full min-w-0 relative overflow-hidden" style={{ top: '25px' }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={50}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={300}>
                 <AreaChart data={weeklyActivity} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="weeklyTaskActivityFill" x1="0" y1="0" x2="0" y2="1">
@@ -1472,9 +1478,7 @@ export default function Dashboard() {
                     fill="url(#weeklyTaskActivityFill)"
                     activeDot={{ r: 4, stroke: '#064e3b', strokeWidth: 1.5, fill: '#34d399' }}
                     dot={{ r: 2.5, stroke: '#34d399', strokeWidth: 1, fill: '#0f0f0f' }}
-                    isAnimationActive
-                    animationDuration={900}
-                    animationEasing="ease-in-out"
+                    isAnimationActive={false}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -2385,6 +2389,11 @@ export default function Dashboard() {
         ))}
       </div>
       <LogoutOverlay show={isLoggingOut} error={logoutError} />
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
     </div>
   );
 }

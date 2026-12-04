@@ -8,6 +8,7 @@ import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
 // Shared socket instance imported above
 
@@ -54,6 +55,7 @@ export default function Chat() {
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [messages, setMessages] = useState(cachedMessages || []);
   const [loadingMessages, setLoadingMessages] = useState(!cachedMessages);
   const [inputMessage, setInputMessage] = useState('');
@@ -191,8 +193,12 @@ export default function Chat() {
     }
   };
 
-  const handleLogout = async () => {
-    if (!window.confirm("Are you sure you want to log out?")) return;
+  const handleLogout = () => {
+    if (isLoggingOut) return;
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     setLogoutError(null);
@@ -221,9 +227,14 @@ export default function Chat() {
       <Sidebar />
 
       <LogoutOverlay show={isLoggingOut} error={logoutError} />
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pt-16 sm:pt-0 p-3 sm:p-10 relative z-10">
+      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pt-16 sm:pt-0 p-3 sm:p-10 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <header className="p-3 sm:p-2 flex items-center justify-between shrink-0 border-b border-slate-800/50 bg-slate-800/20 backdrop-blur-sm">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold mb-0.5 sm:mb-1 text-white">

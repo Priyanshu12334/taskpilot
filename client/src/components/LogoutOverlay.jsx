@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 export default function LogoutOverlay({ show, error }) {
   if (show) {
@@ -10,8 +10,8 @@ export default function LogoutOverlay({ show, error }) {
         aria-live="polite"
         aria-busy="true"
       >
-        <div className="flex flex-col items-center gap-3 rounded-2xl bg-slate-900/90 px-6 py-5 shadow-xl">
-          <Loader2 className="h-7 w-7 animate-spin text-emerald-500 motion-reduce:animate-none" />
+        <div className="flex flex-row items-center gap-3 px-5 py-3 w-auto whitespace-nowrap rounded-lg bg-slate-900/90">
+          <div className="w-5 h-5 rounded-full border-2 border-white/30 border-t-white animate-spin motion-reduce:animate-none" />
           <p className="text-sm font-medium text-white">Logging out...</p>
         </div>
       </div>

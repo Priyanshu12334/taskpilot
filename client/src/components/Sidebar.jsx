@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -26,18 +26,18 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
   const content = (isActive, showDisabledIcon = disabled) => (
     <>
       <div className={clsx(
-        "w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200 group-hover:scale-110 shrink-0",
+        "w-9 h-9 flex items-center justify-center rounded-lg transition duration-200 group-hover:scale-110 shrink-0",
         isActive ? "text-white" : "text-slate-500 group-hover:text-slate-300"
       )}>
         <Icon className="w-5 h-5 shrink-0" />
       </div>
       <span className={clsx(
-        "flex-1 min-w-0 text-[13px] font-medium tracking-wide text-left overflow-hidden whitespace-nowrap transition-opacity duration-300 ease-in-out motion-reduce:transition-none",
+        "flex-1 min-w-0 text-[13px] font-medium tracking-wide text-left overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
         collapsed ? "opacity-0" : "opacity-100"
       )}>{label}</span>
       {showDisabledIcon && (
         <div className={clsx(
-          "bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto shrink-0 overflow-hidden transition-all duration-300 ease-in-out motion-reduce:transition-none",
+          "bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto shrink-0 overflow-hidden transition-[opacity,width] duration-200 ease-in-out motion-reduce:transition-none",
           collapsed ? "opacity-0 w-0 p-0 border-0" : "opacity-100"
         )}>
           <Lock className="w-3.5 h-3.5 text-slate-500" />
@@ -78,13 +78,13 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
           aria-label={`${label} locked: ${lockedMessage}`}
           title={collapsed ? `${label}: ${lockedMessage}` : undefined}
           className={clsx(
-            "flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-all duration-200 gap-2.5 px-3"
+            "flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-60 cursor-not-allowed transition-colors duration-200 gap-2.5 px-3"
           )}
         >
           {content(false)}
         </button>
         {!collapsed && (
-          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-900 text-[11px] text-slate-200 rounded-lg border border-white/10 opacity-0 group-hover/item:opacity-100 pointer-events-none transition-all duration-200 translate-x-2 group-hover/item:translate-x-0 shadow-2xl z-50 backdrop-blur-xl whitespace-nowrap">
+          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-900 text-[11px] text-slate-200 rounded-lg border border-white/10 opacity-0 group-hover/item:opacity-100 pointer-events-none transition-[opacity,transform] duration-200 translate-x-2 group-hover/item:translate-x-0 shadow-2xl z-50 backdrop-blur-xl whitespace-nowrap">
             {lockedMessage}
           </div>
         )}
@@ -100,7 +100,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
         title={collapsed ? label : undefined}
         className={({ isActive }) =>
           clsx(
-            'group flex items-center w-full py-1.5 rounded-xl transition-all duration-200 select-none border-l-1 border-transparent gap-2.5 px-3',
+            'group flex items-center w-full py-1.5 rounded-xl transition-colors duration-200 select-none border-l-1 border-transparent gap-2.5 px-3',
             isActive
               ? 'bg-gradient-to-r from-white/5 to-transparent text-white border-l-white/5 shadow-sm'
               : 'text-slate-500 hover:text-white hover:bg-white/5'
@@ -123,7 +123,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
     )}>
       <div className={clsx("flex min-w-0 items-center group", mobileDrawer && "gap-2", collapsed ? "w-full justify-center" : "flex-1")}>
         <div className={clsx(
-          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-in-out motion-reduce:transition-none",
           collapsed || mobileDrawer ? "w-9 opacity-100" : "w-0 opacity-0"
         )} aria-hidden={!collapsed && !mobileDrawer}>
           <div className="absolute inset-0 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
@@ -132,7 +132,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
         <div
           aria-hidden={collapsed}
           className={clsx(
-            "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+            "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 ease-in-out motion-reduce:transition-none",
             collapsed ? "w-0 opacity-0" : "w-32 opacity-100"
           )}
         >
@@ -213,7 +213,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
           />
         </div>
         <div className={clsx(
-          "min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 overflow-hidden whitespace-nowrap transition-opacity duration-300 ease-in-out motion-reduce:transition-none",
+          "min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
           collapsed ? "opacity-0" : "opacity-100"
         )}>
           <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
@@ -252,6 +252,13 @@ export default function Sidebar() {
   useEffect(() => {
     window.localStorage.setItem('taskpilot.sidebar.collapsed', String(collapsed));
   }, [collapsed]);
+
+  // Publish the sidebar width as a CSS variable so the main content can offset
+  // instantly (no transition) while the fixed sidebar animates its own width.
+  useLayoutEffect(() => {
+    const width = isDesktop ? (collapsed ? '80px' : '256px') : '0px';
+    document.documentElement.style.setProperty('--taskpilot-sidebar-w', width);
+  }, [collapsed, isDesktop]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -354,7 +361,7 @@ export default function Sidebar() {
 
       {/* Desktop Sidebar */}
       <nav className={clsx(
-        'hidden sm:flex shrink-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col sticky top-0 h-screen z-50 transition-[width] duration-300 ease-in-out motion-reduce:transition-none',
+        'hidden sm:flex fixed top-0 left-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col h-screen z-50 transition-[width] duration-200 ease-out motion-reduce:transition-none',
         collapsed ? 'w-20' : 'w-64'
       )}>
         <SidebarContent

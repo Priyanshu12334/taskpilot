@@ -384,7 +384,7 @@ export default function ContactUs() {
 
       <Sidebar />
 
-      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10">
+      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         {/* Page Header */}
         <header className="mb-8">
           <h1 className="text-xl font-bold text-white mb-2 sm:text-2xl">Support & Contact</h1>

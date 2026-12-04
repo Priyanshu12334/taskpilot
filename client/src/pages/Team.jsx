@@ -204,7 +204,7 @@ export default function Team() {
         className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.18),transparent_55%),radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.07),transparent_50%)]"
       />
       <Sidebar />
-      <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto sm:pt-0">
+      <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto sm:pt-0" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <div className="w-full max-w-5xl p-4 sm:p-8 lg:p-12">
           <header className="mb-6">
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">Team</h1>

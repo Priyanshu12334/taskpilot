@@ -81,4 +81,4 @@ const TaskProgressBar = ({ stats, loading }) => {
   );
 };
 
-export default TaskProgressBar;
+export default React.memo(TaskProgressBar);

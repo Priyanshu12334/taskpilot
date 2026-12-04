@@ -5,14 +5,21 @@ import { ShieldAlert, LogOut, MessageCircle, Mail } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../services/api';
 import LogoutOverlay from '../components/LogoutOverlay';
+import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
 export default function AccountBlocked() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
+    if (isLoggingOut) return;
+    setShowLogoutConfirm(true);
+  };
+
+  const performLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     setLogoutError(null);
@@ -89,6 +96,12 @@ export default function AccountBlocked() {
       </p>
 
       <LogoutOverlay show={isLoggingOut} error={logoutError} />
+
+      <ConfirmLogoutModal
+        open={showLogoutConfirm}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
+      />
 
     </div>
   );

@@ -3,12 +3,12 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLoader from './components/AppLoader';
 import PageLoadingSkeleton from './components/PageLoadingSkeleton';
 import Landing from './pages/Landing';
+import Login from './pages/Login';
+import Register from './pages/Register';
 import { useAuth } from './context/AuthContext';
 import { wakeServer } from './services/api';
 import { hasTeamChatAccess, isApprovalPending } from './utils/roleUtils';
 
-const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Chat = lazy(() => import('./pages/Chat'));
@@ -92,6 +92,9 @@ function App() {
   const location = useLocation();
   const [showAppLoader, setShowAppLoader] = useState(true);
   const handleAppLoaderComplete = useCallback(() => setShowAppLoader(false), []);
+  const isPublicRoute = location.pathname === '/'
+    || location.pathname === '/login'
+    || location.pathname === '/register';
 
   useEffect(() => {
     wakeServer();
@@ -103,8 +106,8 @@ function App() {
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>
           <Routes>
             <Route path="/" element={<PublicOnlyRoute><Landing /></PublicOnlyRoute>} />
-            <Route path="/register" element={<PublicOnlyRoute><Suspense fallback={null}><Register /></Suspense></PublicOnlyRoute>} />
-            <Route path="/login" element={<PublicOnlyRoute><Suspense fallback={null}><Login /></Suspense></PublicOnlyRoute>} />
+            <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
+            <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
 
             {/* Legacy/Deprecated routes - redirect to dashboard */}
             <Route path="/pending" element={<Navigate to="/dashboard" replace />} />
@@ -129,7 +132,7 @@ function App() {
       {showAppLoader && (
         <AppLoader
           isLoading={isInitialLoading}
-          immediate={isAuthenticated}
+          immediate={isAuthenticated || isPublicRoute}
           onComplete={handleAppLoaderComplete}
         />
       )}

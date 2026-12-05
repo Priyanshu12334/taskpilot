@@ -103,8 +103,8 @@ function App() {
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>
           <Routes>
             <Route path="/" element={<PublicOnlyRoute><Landing /></PublicOnlyRoute>} />
-            <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
-            <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
+            <Route path="/register" element={<PublicOnlyRoute><Suspense fallback={null}><Register /></Suspense></PublicOnlyRoute>} />
+            <Route path="/login" element={<PublicOnlyRoute><Suspense fallback={null}><Login /></Suspense></PublicOnlyRoute>} />
 
             {/* Legacy/Deprecated routes - redirect to dashboard */}
             <Route path="/pending" element={<Navigate to="/dashboard" replace />} />

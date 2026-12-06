@@ -55,7 +55,7 @@ const TaskProgressBar = ({ stats, loading }) => {
               <span className="w-12 h-6 rounded bg-slate-700/70 animate-pulse" />
             ) : (
               <>
-                <span className="text-2xl font-black leading-none text-white tabular-nums">{completionPercentage}%</span>
+                <span className="text-xl font-semibold tracking-tight leading-none text-white tabular-nums">{completionPercentage}%</span>
                 <span className="text-[10px] font-medium text-slate-400 mt-1">Completed</span>
               </>
             )}

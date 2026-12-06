@@ -23,7 +23,7 @@ const getAllUsers = async () => {
 
 const getAssignableUsers = async () => {
   return await User.find({
-    role: { $in: ['member', 'Member'] },
+    role: { $in: ['member', 'Member', 'admin', 'Admin'] },
     status: { $ne: 'blocked' }
   }).select('name email role canAccessChat purpose status profilePhotoUrl');
 };
@@ -58,7 +58,9 @@ const createContactMessage = async (senderId, name, email, role, queryType, subj
     role,
     queryType,
     subject,
-    message
+    message,
+    isRead: false,
+    status: 'pending'
   });
 };
 
@@ -93,11 +95,17 @@ const getContactMessages = async (filter = {}, page = 1, limit = 10, search = ''
   };
 };
 
-const markContactMessageRead = async (messageId) => {
+const getContactMessageById = async (messageId) => {
+  const ContactMessage = require('../models/ContactMessage');
+  return await ContactMessage.findById(messageId)
+    .populate('sender', 'name email role status profilePhotoUrl');
+};
+
+const markContactMessageRead = async (messageId, isRead = true) => {
   const ContactMessage = require('../models/ContactMessage');
   return await ContactMessage.findByIdAndUpdate(
     messageId,
-    { $set: { isRead: true } },
+    { $set: { isRead } },
     { new: true }
   ).populate('sender', 'name email role status profilePhotoUrl');
 };
@@ -126,6 +134,7 @@ module.exports = {
   updateUserChatAccess,
   createContactMessage,
   getContactMessages,
+  getContactMessageById,
   markContactMessageRead,
   markContactMessageResolved,
   deleteContactMessage

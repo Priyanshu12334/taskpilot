@@ -12,6 +12,7 @@ const { connectRedis } = require('./config/redis');
 const authRoutes = require('./routes/authRoutes');
 const taskRoutes = require('./routes/taskRoutes');
 const userRoutes = require('./routes/userRoutes');
+const supportRoutes = require('./routes/supportRoutes');
 const { apiLimiter } = require('./middleware/rateLimiter');
 const Message = require('./models/Message');
 const User = require('./models/User');
@@ -242,6 +243,7 @@ app.use('/api', apiLimiter); // Apply general API rate limiting to all /api endp
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/user', userRoutes);
+app.use('/api/support', supportRoutes);
 app.use('/api/team', require('./routes/teamRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));

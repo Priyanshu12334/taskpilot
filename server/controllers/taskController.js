@@ -1,6 +1,7 @@
 const taskService = require('../services/taskService');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
+const Task = require('../models/Task');
 const { getTaskCacheKey, getCache, setCache, clearUserTaskCache } = require('../config/redis');
 
 const normalizeAssigneeIds = (assignedTo) => {
@@ -151,6 +152,7 @@ const createTask = async (req, res) => {
     }
 
     res.status(201).json(task);
+    req.app.get('io')?.emit('taskAnalyticsUpdated');
 
     // Trigger notification if assigned
     for (const assignedToId of assignedToIds) {
@@ -178,11 +180,12 @@ const getTasks = async (req, res) => {
     const query = {};
     const isAdmin = role === 'admin';
 
-    if (!isAdmin) {
-      // Members can only see tasks assigned to their own account.
-      query.assignedTo = req.user._id;
+    const wantsAllTasks = req.query.scope === 'all';
+    if (wantsAllTasks && !isAdmin) {
+      return res.status(403).json({ message: 'Admin role required to view all tasks.' });
     }
-    // (Admin: no filter → sees all tasks)
+    if (!wantsAllTasks) query.assignedTo = req.user._id;
+    // Admins can opt into the workspace-wide list for Manage Tasks.
 
     // Keep the role-scoped visibility query separate from list filters so
     // dashboard statistics always represent all tasks visible to this user.
@@ -191,7 +194,13 @@ const getTasks = async (req, res) => {
     console.log(`[getTasks] User: ${req.user.name} | Role: ${req.user.role} | Base query:`, JSON.stringify(query));
 
     if (status && status !== 'All') {
-      if (status === 'Overdue') {
+      if (status === 'Unassigned' && wantsAllTasks) {
+        query.$or = [
+          { assignedTo: null },
+          { assignedTo: { $exists: false } },
+          { assignedTo: { $size: 0 } }
+        ];
+      } else if (status === 'Overdue') {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         query.status = { $ne: 'Completed' };
@@ -279,6 +288,81 @@ const getTasks = async (req, res) => {
     res.status(200).json(responseData);
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get team-wide task and workload analytics
+// @route   GET /api/tasks/team-analytics
+// @access  Private/Admin
+const getTeamAnalytics = async (req, res) => {
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const [tasks, teamUsers] = await Promise.all([
+      Task.find({}, 'assignedTo status dueDate').lean(),
+      User.find({
+        role: { $regex: /^(admin|member)$/i },
+        status: 'active'
+      }).select('_id name profilePhotoUrl role status').lean()
+    ]);
+
+    console.info('[taskAnalytics] Loaded workspace data', {
+      requestedBy: req.user?._id?.toString(),
+      role: req.user?.role,
+      tasks: tasks.length,
+      teamUsers: teamUsers.length
+    });
+
+    const stats = { total: tasks.length, pending: 0, inProgress: 0, completed: 0, overdue: 0 };
+    const workloadByUser = new Map(teamUsers.map(member => [member._id.toString(), {
+      _id: member._id,
+      name: member.name,
+      profilePhotoUrl: member.profilePhotoUrl || '',
+      role: member.role,
+      assigned: 0,
+      pending: 0,
+      inProgress: 0,
+      completed: 0,
+      overdue: 0,
+      progress: 0
+    }]));
+
+    tasks.forEach(task => {
+      const taskStatus = task.status?.toString().trim().toLowerCase();
+      if (taskStatus === 'pending') stats.pending += 1;
+      if (taskStatus === 'in progress') stats.inProgress += 1;
+      if (taskStatus === 'completed') stats.completed += 1;
+      const isOverdue = taskStatus !== 'completed' && task.dueDate && new Date(task.dueDate) < today;
+      if (isOverdue) stats.overdue += 1;
+
+      const assignedIds = normalizeAssigneeIds(task.assignedTo);
+      assignedIds.forEach(assignedId => {
+        const member = workloadByUser.get(assignedId);
+        if (!member) return;
+        member.assigned += 1;
+        if (taskStatus === 'pending') member.pending += 1;
+        if (taskStatus === 'in progress') member.inProgress += 1;
+        if (taskStatus === 'completed') member.completed += 1;
+        if (isOverdue) member.overdue += 1;
+      });
+    });
+
+    const workload = [...workloadByUser.values()]
+      .map(member => ({
+        ...member,
+        progress: member.assigned ? Math.round((member.completed / member.assigned) * 100) : 0
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    console.info('[taskAnalytics] Computed workspace analytics', {
+      stats,
+      workloadMembers: workload.length,
+      assignedMembers: workload.filter(member => member.assigned > 0).length
+    });
+    res.status(200).json({ stats, workload });
+  } catch (error) {
+    console.error('[taskAnalytics] Failed to compute team analytics:', error);
+    res.status(500).json({ message: 'Failed to load team analytics.' });
   }
 };
 
@@ -399,6 +483,7 @@ const updateTask = async (req, res) => {
     }
 
     res.status(200).json(updatedTask);
+    req.app.get('io')?.emit('taskAnalyticsUpdated');
   } catch (error) {
     console.error('[updateTask] Error:', error.message);
     res.status(500).json({ message: error.message });
@@ -422,6 +507,7 @@ const deleteTask = async (req, res) => {
 
     // Delete using service
     await taskService.deleteTask(task);
+    req.app.get('io')?.emit('taskAnalyticsUpdated');
     
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
@@ -568,4 +654,4 @@ Description: "Implement dark mode and apply the theme consistently across the ap
   }
 };
 
-module.exports = { createTask, getTasks, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription };
+module.exports = { createTask, getTasks, getTeamAnalytics, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription };

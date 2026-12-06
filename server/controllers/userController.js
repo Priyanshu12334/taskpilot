@@ -240,13 +240,17 @@ const updateUserRole = async (req, res) => {
 };
 
 // @desc    Submit a support / contact message
-// @route   POST /api/user/contact
+// @route   POST /api/support and /api/user/contact
 // @access  Private
 const submitContactMessage = async (req, res) => {
   try {
     const { name, email, queryType, subject, message } = req.body;
+    const senderName = (typeof name === 'string' && name.trim()) || req.user.name;
+    const senderEmail = (typeof email === 'string' && email.trim()) || req.user.email;
+    const safeSubject = typeof subject === 'string' ? subject.trim() : '';
+    const safeMessage = typeof message === 'string' ? message.trim() : '';
 
-    if (!name || !email || !subject || !message) {
+    if (!senderName || !senderEmail || !safeSubject || !safeMessage) {
       return res.status(400).json({ 
         success: false, 
         message: 'Please fill in all required fields' 
@@ -255,12 +259,12 @@ const submitContactMessage = async (req, res) => {
 
     const contactMsg = await userService.createContactMessage(
       req.user._id,
-      name,
-      email,
+      senderName,
+      senderEmail,
       req.user.role || 'simpleUser',
       queryType || 'General Query',
-      subject,
-      message
+      safeSubject,
+      safeMessage
     );
 
     // Create notifications for Admins (excluding the sender if they are an admin)
@@ -277,7 +281,7 @@ const submitContactMessage = async (req, res) => {
     } else if (queryType === 'Feedback') {
       actionText = 'feedback';
     }
-    const notifMessage = `New ${actionText} from ${name}`;
+    const notifMessage = `New ${actionText} from ${senderName}`;
 
     for (const adminUser of admins) {
       // Do NOT create self-notification if admin is sending the message
@@ -289,9 +293,10 @@ const submitContactMessage = async (req, res) => {
         user: adminUser._id,
         sender: req.user._id,
         message: notifMessage,
-        type: 'contact',
+        type: 'support',
         isRead: false,
-        contactMessageId: contactMsg._id
+        contactMessageId: contactMsg._id,
+        messageId: contactMsg._id
       });
 
       if (io) {
@@ -325,8 +330,24 @@ const submitContactMessage = async (req, res) => {
   }
 };
 
+// @desc    Get one support / contact message (Admin only)
+// @route   GET /api/support/:id
+// @access  Private/Admin
+const getContactMessageById = async (req, res) => {
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid message ID' });
+    }
+    const message = await userService.getContactMessageById(req.params.id);
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    res.status(200).json({ success: true, data: message });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // @desc    Get all support / contact messages (Admin only)
-// @route   GET /api/user/contact
+// @route   GET /api/support and /api/user/contact
 // @access  Private/Admin
 const getContactMessages = async (req, res) => {
   try {
@@ -362,7 +383,8 @@ const getContactMessages = async (req, res) => {
 // @access  Private/Admin
 const markContactMessageRead = async (req, res) => {
   try {
-    const message = await userService.markContactMessageRead(req.params.id);
+    const isRead = typeof req.body?.isRead === 'boolean' ? req.body.isRead : true;
+    const message = await userService.markContactMessageRead(req.params.id, isRead);
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, data: message });
   } catch (error) {
@@ -427,6 +449,7 @@ module.exports = {
   updateUserRole, 
   updateUserChatAccess,
   submitContactMessage,
+  getContactMessageById,
   getContactMessages,
   markContactMessageRead,
   markContactMessageResolved,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
@@ -7,13 +7,13 @@ import {
   HelpCircle, Wrench, Lightbulb, UserCheck, Mail, Globe, 
   Github, Linkedin, ChevronDown, Send, CheckCircle2, 
   Loader2, ArrowUpRight, MessageSquare, Inbox, Search,
-  X, Check, Clock, Eye, Filter, ChevronLeft, ChevronRight, CheckSquare, Trash2
+  X, Check, Clock, Eye, Filter, ChevronLeft, ChevronRight, CheckSquare, RotateCcw, Trash2
 } from 'lucide-react';
 import api from '../services/api';
 import { socket } from '../socket';
-import { getRoleDetails } from '../utils/roleUtils';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
+import RoleBadge from '../components/RoleBadge';
 
 let cachedInboxForUserId = null;
 let cachedAdminInbox = null;
@@ -49,12 +49,20 @@ function AdminInboxSkeleton() {
   );
 }
 
-export default function ContactUs() {
+export default function ContactUs({ supportInboxOnly = false }) {
   const { user } = useAuth();
   const location = useLocation();
-  const formRef = useRef(null);
+  const navigate = useNavigate();
+  const openMessageModalRef = useRef(null);
   const isPendingUser = user?.role?.toLowerCase() === 'pendinguser';
   const isAdmin = user?.role?.toLowerCase() === 'admin';
+  const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
+  const [modalQueryType, setModalQueryType] = useState('General Query');
+  const [modalSubject, setModalSubject] = useState('');
+  const [modalMessage, setModalMessage] = useState('');
+  const [isSendingSupport, setIsSendingSupport] = useState(false);
+  const [supportToast, setSupportToast] = useState(null);
+  const supportToastTimerRef = useRef(null);
 
   if (cachedInboxForUserId !== user?._id) {
     cachedInboxForUserId = user?._id;
@@ -113,22 +121,23 @@ export default function ContactUs() {
 
   // Fetch admin support messages if user is Admin
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || !supportInboxOnly) return;
 
     fetchAdminSupportMessages(currentPage, adminFilter, statusFilter, searchQuery);
 
     socket.connect();
-    socket.on('newContactMessage', () => {
+    const handleNewContactMessage = () => {
       fetchAdminSupportMessages(currentPage, adminFilter, statusFilter, searchQuery);
-    });
+    };
+    socket.on('newContactMessage', handleNewContactMessage);
 
     return () => {
-      socket.off('newContactMessage');
+      socket.off('newContactMessage', handleNewContactMessage);
     };
-  }, [isAdmin, currentPage, adminFilter, statusFilter, searchQuery]);
+  }, [isAdmin, supportInboxOnly, currentPage, adminFilter, statusFilter, searchQuery]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || !supportInboxOnly) return;
 
     const handleProfilePhotoUpdated = ({ userId, name, profilePhotoUrl }) => {
       if (!userId) return;
@@ -153,18 +162,42 @@ export default function ContactUs() {
 
     socket.on('profilePhotoUpdated', handleProfilePhotoUpdated);
     return () => socket.off('profilePhotoUpdated', handleProfilePhotoUpdated);
-  }, [isAdmin]);
+  }, [isAdmin, supportInboxOnly]);
 
-  // Check if navigated from notification with a pre-selected message ID
   useEffect(() => {
-    const selectedMsgId = location.state?.selectedMsgId;
-    if (isAdmin && selectedMsgId && adminMessages.length > 0) {
-      const msg = adminMessages.find(m => m._id === selectedMsgId);
-      if (msg) {
-        openMessageModal(msg);
+    const messageId = new URLSearchParams(location.search).get('messageId');
+    if (!messageId || !isAdmin || !supportInboxOnly) return undefined;
+
+    let isActive = true;
+    const openNotifiedMessage = async () => {
+      try {
+        const response = await api.get(`/support/${encodeURIComponent(messageId)}`);
+        if (isActive && response.data?.data) {
+          await openMessageModalRef.current?.(response.data.data);
+        }
+      } catch (openError) {
+        console.error('Failed to open notified support message', openError);
+      } finally {
+        if (isActive) navigate(location.pathname, { replace: true, state: location.state });
       }
-    }
-  }, [location.state, adminMessages, isAdmin]);
+    };
+
+    openNotifiedMessage();
+    return () => { isActive = false; };
+  }, [location.pathname, location.search, location.state, isAdmin, supportInboxOnly, navigate]);
+
+  useEffect(() => () => {
+    if (supportToastTimerRef.current) window.clearTimeout(supportToastTimerRef.current);
+  }, []);
+
+  const showSupportToast = (type, message) => {
+    if (supportToastTimerRef.current) window.clearTimeout(supportToastTimerRef.current);
+    setSupportToast({ type, message });
+    supportToastTimerRef.current = window.setTimeout(() => {
+      setSupportToast(null);
+      supportToastTimerRef.current = null;
+    }, 4000);
+  };
 
   const fetchAdminSupportMessages = async (page = 1, category = 'All', status = 'All', search = '') => {
     const hasCachedInbox = cachedAdminInbox !== null;
@@ -172,12 +205,12 @@ export default function ContactUs() {
       if (!hasCachedInbox) setLoadingAdminMsgs(true);
       const params = {
         page,
-        limit: 5,
+        limit: 10,
         queryType: category,
         status,
         search: search.trim()
       };
-      const res = await api.get('/user/contact', { params });
+      const res = await api.get('/support', { params });
       if (res.data.success) {
         cachedAdminInbox = {
           messages: res.data.messages || [],
@@ -203,29 +236,34 @@ export default function ContactUs() {
     // Auto mark as read if message is unread
     if (!msg.isRead) {
       try {
-        await api.patch(`/user/contact/${msg._id}/read`);
+        await api.patch(`/support/${msg._id}/read`);
         setAdminMessages(prev =>
           prev.map(m => (m._id === msg._id ? { ...m, isRead: true } : m))
         );
         setSelectedMessage(prev => (prev ? { ...prev, isRead: true } : null));
         setUnreadMessagesCount(prev => Math.max(0, prev - 1));
+        window.dispatchEvent(new Event('supportInboxUpdated'));
       } catch (err) {
         console.error('Failed to mark message as read', err);
       }
     }
   };
+  openMessageModalRef.current = openMessageModal;
 
-  const handleManualMarkRead = async (msg) => {
-    if (!msg || msg.isRead) return;
+  const handleToggleReadState = async (msg) => {
+    if (!msg) return;
+    const nextIsRead = !msg.isRead;
     try {
-      await api.patch(`/user/contact/${msg._id}/read`);
+      const response = await api.patch(`/support/${msg._id}/read`, { isRead: nextIsRead });
+      const updatedIsRead = response.data.data?.isRead ?? nextIsRead;
       setAdminMessages(prev =>
-        prev.map(m => (m._id === msg._id ? { ...m, isRead: true } : m))
+        prev.map(m => (m._id === msg._id ? { ...m, isRead: updatedIsRead } : m))
       );
-      setSelectedMessage(prev => (prev ? { ...prev, isRead: true } : null));
-      setUnreadMessagesCount(prev => Math.max(0, prev - 1));
+      setSelectedMessage(prev => (prev?._id === msg._id ? { ...prev, isRead: updatedIsRead } : prev));
+      setUnreadMessagesCount(prev => Math.max(0, prev + (updatedIsRead ? -1 : 1)));
+      window.dispatchEvent(new Event('supportInboxUpdated'));
     } catch (err) {
-      console.error('Failed to mark message as read', err);
+      console.error('Failed to update message read status', err);
     }
   };
 
@@ -234,7 +272,7 @@ export default function ContactUs() {
     const nextStatus = msg.status === 'resolved' ? 'pending' : 'resolved';
     setIsUpdatingStatus(true);
     try {
-      const res = await api.patch(`/user/contact/${msg._id}/resolve`, { status: nextStatus });
+      const res = await api.patch(`/support/${msg._id}/resolve`, { status: nextStatus });
       if (res.data.success) {
         const updated = res.data.data;
         setAdminMessages(prev =>
@@ -253,13 +291,14 @@ export default function ContactUs() {
     if (!msg) return;
     setIsDeleting(true);
     try {
-      const res = await api.delete(`/user/contact/${msg._id}`);
+      const res = await api.delete(`/support/${msg._id}`);
       if (res.data.success) {
         setAdminMessages(prev => prev.filter(m => m._id !== msg._id));
         setTotalMessages(prev => Math.max(0, prev - 1));
         if (!msg.isRead) {
           setUnreadMessagesCount(prev => Math.max(0, prev - 1));
         }
+        window.dispatchEvent(new Event('supportInboxUpdated'));
         if (selectedMessage?._id === msg._id) {
           setSelectedMessage(null);
         }
@@ -308,10 +347,11 @@ export default function ContactUs() {
   ];
 
   const handleCardClick = (type) => {
-    setQueryType(type);
-    if (formRef.current) {
-      formRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    setModalQueryType(type);
+    setModalSubject('');
+    setModalMessage('');
+    setError('');
+    setIsSupportModalOpen(true);
   };
 
   const handleSubmit = async (e) => {
@@ -326,7 +366,7 @@ export default function ContactUs() {
     setIsSubmitting(true);
 
     try {
-      const res = await api.post('/user/contact', {
+      const res = await api.post('/support', {
         name: fullName.trim(),
         email: email.trim(),
         queryType,
@@ -348,31 +388,50 @@ export default function ContactUs() {
     }
   };
 
+  const handleSupportModalSubmit = async (event) => {
+    event.preventDefault();
+    if (!modalSubject.trim() || !modalMessage.trim() || isSendingSupport) return;
+
+    setIsSendingSupport(true);
+    try {
+      await api.post('/support', {
+        queryType: modalQueryType,
+        subject: modalSubject.trim(),
+        message: modalMessage.trim()
+      });
+      setIsSupportModalOpen(false);
+      setModalSubject('');
+      setModalMessage('');
+      showSupportToast('success', 'Your message has been sent successfully.');
+    } catch (submitError) {
+      showSupportToast('error', submitError.response?.data?.message || 'Failed to send your message. Please try again.');
+    } finally {
+      setIsSendingSupport(false);
+    }
+  };
+
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
   };
 
-  const getRoleBadge = (role) => {
-    const details = getRoleDetails(role);
-    return (
-      <span className={clsx("text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border", details.badgeClass)}>
-        {details.label}
-      </span>
-    );
-  };
-
-  const getQueryBadge = (type) => {
+  const getQueryBadge = (type, messageCard = false) => {
     const t = type || 'General Query';
+    const categoryStyles = {
+      sky: messageCard ? 'bg-sky-500/40 text-white border-sky-500/20' : 'bg-sky-500/10 text-sky-400 border-sky-500/20',
+      purple: messageCard ? 'bg-purple-500/40 text-white border-purple-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+      amber: messageCard ? 'bg-amber-500/40 text-white border-amber-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+      emerald: messageCard ? 'bg-emerald-500/40 text-white border-emerald-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+    };
     if (t === 'Technical Issue') {
-      return <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">Technical Issue</span>;
+      return <span className={clsx("text-[10px] font-semibold px-2 py-0.5 rounded border", categoryStyles.sky)}>Technical Issue</span>;
     }
     if (t === 'Account / Access') {
-      return <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">Account / Access</span>;
+      return <span className={clsx("text-[10px] font-semibold px-2 py-0.5 rounded border", categoryStyles.purple)}>Account / Access</span>;
     }
     if (t === 'Feedback') {
-      return <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">Feedback</span>;
+      return <span className={clsx("text-[10px] font-semibold px-2 py-0.5 rounded border", categoryStyles.amber)}>Feedback</span>;
     }
-    return <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">{t}</span>;
+    return <span className={clsx("text-[10px] font-semibold px-2 py-0.5 rounded border", categoryStyles.emerald)}>{t}</span>;
   };
 
   return (
@@ -387,20 +446,21 @@ export default function ContactUs() {
       <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         {/* Page Header */}
         <header className="mb-8">
-          <h1 className="text-xl font-bold text-white mb-2 sm:text-2xl">Support & Contact</h1>
+          <h1 className="text-xl font-bold text-white mb-2 sm:text-2xl">{supportInboxOnly ? 'Support Inbox' : 'Support & Contact'}</h1>
           <p className="text-slate-400 text-xs font-medium sm:text-sm">
-            Have a question, found an issue, or need help with TaskPilot? Reach out to us and we'll be happy to help.
+            {supportInboxOnly
+              ? 'Review and manage messages submitted through Contact Us.'
+              : "Have a question, found an issue, or need help with TaskPilot? Reach out to us and we'll be happy to help."}
           </p>
         </header>
 
+        {!supportInboxOnly && <>
         {/* ROLE-NEUTRAL "NEED HELP?" INFORMATION CARD */}
         <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-7 mb-10 shadow-lg relative overflow-hidden">
           <div className="max-w-3xl">
             <div className="flex items-center gap-2.5 mb-2">
               <h3 className="text-lg font-bold text-white tracking-tight sm:text-xl">Need Help?</h3>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                Support Center
-              </span>
+
             </div>
             <p className="text-xs text-slate-300 font-medium leading-relaxed mb-3 sm:text-sm">
               Have a question, found an issue, or need assistance with your TaskPilot account? Send us a message and our team will get back to you.
@@ -443,9 +503,10 @@ export default function ContactUs() {
             })}
           </div>
         </div>
+        </>}
 
         {/* ADMIN ONLY: SCALABLE INBOX-STYLE SUPPORT MESSAGES UI */}
-        {isAdmin && (
+        {isAdmin && supportInboxOnly && (
           <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 mb-12 shadow-lg">
             {/* Header & Unread Counter */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-6 border-b border-slate-800">
@@ -453,13 +514,13 @@ export default function ContactUs() {
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
                   <h2 className="text-lg font-bold text-white sm:text-xl">Received Support Messages</h2>
                   {unreadMessagesCount > 0 && (
-                    <span className="text-[10px] sm:text-xs bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 sm:px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 shrink-0 whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+                    <span className="h-5 min-w-[20px] rounded-full bg-emerald-400 px-2 text-center text-[11px] font-bold leading-none text-slate-900 flex items-center justify-center gap-1 shrink-0 whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-900/60 animate-pulse"></span>
                       {unreadMessagesCount} Unread
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">Manage and respond to support queries from members and pending users.</p>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">Manage and respond to support queries from admins, members and pending users.</p>
               </div>
             </div>
 
@@ -515,7 +576,7 @@ export default function ContactUs() {
             {/* Status Filter Sub-Row */}
             <div className="flex items-center gap-2 mb-6 text-xs border-b border-slate-800/80 pb-4">
               <span className="font-semibold text-slate-400">Status:</span>
-              {['All', 'Unread', 'Read', 'Resolved', 'Pending'].map(st => (
+              {['All', 'Unread', 'Read', 'Resolved'].map(st => (
                 <button
                   key={st}
                   type="button"
@@ -558,7 +619,7 @@ export default function ContactUs() {
                       className={clsx(
                         "group p-4 rounded-xl border transition-all duration-200 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4",
                         isUnread
-                          ? "bg-slate-800/80 border-sky-500/30 hover:border-sky-500/50 shadow-md"
+                          ? "bg-slate-800/80 border-emerald-500/50 hover:border-emerald-500/50 shadow-md"
                           : "bg-slate-800/30 border-slate-700/50 hover:bg-slate-800/60 hover:border-slate-600"
                       )}
                     >
@@ -567,7 +628,7 @@ export default function ContactUs() {
                         <div className="flex flex-wrap items-center gap-2 mb-1.5">
                           {/* Unread Glow Dot */}
                           {isUnread && (
-                            <span className="w-2 h-2 rounded-full bg-sky-400 shadow-sm shrink-0"></span>
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-sm shrink-0"></span>
                           )}
 
                           <UserAvatar
@@ -585,11 +646,11 @@ export default function ContactUs() {
                           </span>
                           <span className="text-xs text-slate-400 truncate">({msg.email})</span>
 
-                          {getRoleBadge(msg.role || msg.sender?.role)}
-                          {getQueryBadge(msg.queryType)}
+                          <RoleBadge role={msg.role || msg.sender?.role} variant="message-card" />
+                          {getQueryBadge(msg.queryType, true)}
 
                           {isResolved && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/80 text-white border border-emerald-500/20">
                               Resolved
                             </span>
                           )}
@@ -627,12 +688,9 @@ export default function ContactUs() {
               </div>
             )}
 
-            {/* Server-Side Pagination Controls (Max 5 Messages Per Page) */}
+            {/* Server-Side Pagination Controls (Max 10 Messages Per Page) */}
             {totalPages > 1 && (
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 pt-6 border-t border-slate-800">
-                <span className="text-xs font-medium text-slate-400">
-                  Showing {Math.min((currentPage - 1) * 5 + 1, totalMessages)} - {Math.min(currentPage * 5, totalMessages)} of {totalMessages} messages
-                </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -641,24 +699,10 @@ export default function ContactUs() {
                     className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Previous</span>
+                    <span>Prev</span>
                   </button>
 
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setCurrentPage(p)}
-                      className={clsx(
-                        "w-8 h-8 rounded-lg text-xs font-bold transition-colors border",
-                        currentPage === p
-                          ? "bg-emerald-600 text-white border-emerald-500 shadow-md"
-                          : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700"
-                      )}
-                    >
-                      {p}
-                    </button>
-                  ))}
+                  <span className="px-2 text-xs font-medium text-slate-400">Page {currentPage} of {totalPages}</span>
 
                   <button
                     type="button"
@@ -684,13 +728,9 @@ export default function ContactUs() {
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-bold text-white tracking-tight sm:text-lg">Message Details</h3>
                   {getQueryBadge(selectedMessage.queryType)}
-                  {selectedMessage.status === 'resolved' ? (
-                    <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Resolved
-                    </span>
-                  ) : (
-                    <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> Pending
+                  {selectedMessage.status === 'resolved' && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      Resolved
                     </span>
                   )}
                 </div>
@@ -710,7 +750,7 @@ export default function ContactUs() {
                   <div>
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-bold text-white text-sm sm:text-base">{selectedMessage.name}</span>
-                      {getRoleBadge(selectedMessage.role || selectedMessage.sender?.role)}
+                      <RoleBadge role={selectedMessage.role || selectedMessage.sender?.role} />
                     </div>
                     <p className="text-xs text-slate-400 font-medium">{selectedMessage.email}</p>
                   </div>
@@ -733,54 +773,47 @@ export default function ContactUs() {
                   </div>
                 </div>
 
-                {/* Status Indicator */}
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span className="font-semibold text-slate-400">Read Status:</span>
-                  <span className={clsx("font-bold uppercase tracking-wider", selectedMessage.isRead ? "text-emerald-400" : "text-sky-400")}>
-                    {selectedMessage.isRead ? 'READ' : 'UNREAD'}
-                  </span>
-                </div>
               </div>
 
               {/* Modal Footer / Actions */}
-              <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  {!selectedMessage.isRead && (
-                    <button
-                      type="button"
-                      onClick={() => handleManualMarkRead(selectedMessage)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20 hover:bg-sky-500/20 transition-colors flex items-center gap-1.5"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Mark as Read</span>
-                    </button>
-                  )}
+              <div className="pt-4 border-t border-slate-800 grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-3">
+                <div className="contents sm:flex sm:items-center sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleReadState(selectedMessage)}
+                    className="w-full min-w-0 sm:w-auto px-1.5 sm:px-4 py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20 hover:bg-sky-500/20 transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                  >
+                    {selectedMessage.isRead ? <Clock className="w-3.5 h-3.5 shrink-0" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{selectedMessage.isRead ? 'Mark as Unread' : 'Mark as Read'}</span>
+                  </button>
 
                   <button
                     type="button"
                     disabled={isUpdatingStatus}
                     onClick={() => handleToggleResolve(selectedMessage)}
                     className={clsx(
-                      "px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 disabled:opacity-50",
+                      "w-full min-w-0 sm:w-auto px-1.5 sm:px-4 py-2 rounded-xl text-[10px] sm:text-xs font-bold border transition-colors flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-50",
                       selectedMessage.status === 'resolved'
                         ? "bg-amber-500/10 text-amber-400 border-amber-500/20 hover:bg-amber-500/20"
                         : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
                     )}
                   >
                     {isUpdatingStatus ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
                     ) : (
-                      <CheckSquare className="w-3.5 h-3.5" />
+                      selectedMessage.status === 'resolved'
+                        ? <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        : <CheckSquare className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span>{selectedMessage.status === 'resolved' ? 'Mark as Pending' : 'Mark as Resolved'}</span>
+                    <span>{selectedMessage.status === 'resolved' ? 'Reopen' : 'Mark as Resolved'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setMessageToDelete(selectedMessage)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
+                    className="w-full min-w-0 sm:w-auto px-1.5 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-xs font-bold bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
                     <span>Delete</span>
                   </button>
                 </div>
@@ -788,7 +821,7 @@ export default function ContactUs() {
                 <button
                   type="button"
                   onClick={() => setSelectedMessage(null)}
-                  className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors border border-slate-700"
+                  className="w-full min-w-0 sm:w-auto px-1.5 sm:px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] sm:text-xs font-semibold transition-colors border border-slate-700 text-center whitespace-nowrap"
                 >
                   Close
                 </button>
@@ -833,8 +866,9 @@ export default function ContactUs() {
           </div>
         )}
 
+        {!supportInboxOnly && <>
         {/* SEND US A MESSAGE & CONTACT INFORMATION GRID */}
-        <div ref={formRef} className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12 items-stretch">
           {/* Contact Form Column (2 Cols on Desktop) */}
           <div className="lg:col-span-2 bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col justify-between h-full">
             <div className="mb-6">
@@ -982,10 +1016,7 @@ export default function ContactUs() {
               {/* Contact Links */}
               <div className="space-y-4">
                 {/* Email */}
-                <a
-                  href="mailto:suyalpriyanshu2@gmail.com"
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group"
-                >
+                <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group">
                   <div className="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                     <Mail className="w-4 h-4" />
                   </div>
@@ -995,7 +1026,7 @@ export default function ContactUs() {
                       suyalpriyanshu2@gmail.com
                     </p>
                   </div>
-                </a>
+                </div>
 
                 {/* Portfolio */}
                 <a
@@ -1072,7 +1103,53 @@ export default function ContactUs() {
         <footer className="pt-8 border-t border-slate-800/60 text-center text-slate-500 text-xs font-medium pb-6">
           <p>© TaskPilot Support & Help Center. All rights reserved.</p>
         </footer>
+        </>}
       </main>
+      {!supportInboxOnly && isSupportModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div role="dialog" aria-modal="true" aria-labelledby="contact-support-title" className="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 sm:p-8 max-w-xl w-full shadow-2xl text-white">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+              <h2 id="contact-support-title" className="text-base font-bold text-white tracking-tight sm:text-lg">Contact Support</h2>
+              <button type="button" onClick={() => setIsSupportModalOpen(false)} className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors" aria-label="Close support form">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSupportModalSubmit} className="pt-5 space-y-4">
+              <div>
+                <label htmlFor="support-category" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Category</label>
+                <div className="relative">
+                  <select id="support-category" value={modalQueryType} onChange={(event) => setModalQueryType(event.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none appearance-none transition-colors cursor-pointer pr-10">
+                    {['General Query', 'Technical Issue', 'Account / Access', 'Feedback', 'Other'].map(category => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="support-subject" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Subject</label>
+                <input id="support-subject" type="text" required maxLength={160} value={modalSubject} onChange={(event) => setModalSubject(event.target.value)} placeholder="Summary of your inquiry" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors" />
+              </div>
+              <div>
+                <label htmlFor="support-message" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Message</label>
+                <textarea id="support-message" required maxLength={5000} rows={5} value={modalMessage} onChange={(event) => setModalMessage(event.target.value)} placeholder="Provide details about your query..." className="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors resize-none" />
+              </div>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setIsSupportModalOpen(false)} className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors">Cancel</button>
+                <button type="submit" disabled={isSendingSupport} className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                  {isSendingSupport ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <span>{isSendingSupport ? 'Sending...' : 'Send Message'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {!supportInboxOnly && supportToast && (
+        <div role="status" aria-live="polite" className={clsx('fixed top-16 sm:top-5 right-4 z-[120] flex items-start gap-3 px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium backdrop-blur animate-[slideIn_0.25s_ease-out]', supportToast.type === 'success' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200' : 'bg-red-950/90 border-red-500/40 text-red-200')}>
+          {supportToast.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" /> : <X className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />}
+          <span className="flex-1 leading-snug">{supportToast.message}</span>
+          <button type="button" onClick={() => setSupportToast(null)} className="opacity-50 hover:opacity-100 transition shrink-0" aria-label="Dismiss notification"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
     </div>
   );
 }

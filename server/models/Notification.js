@@ -16,7 +16,7 @@ const notificationSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['assignment', 'status_update', 'general', 'registration', 'contact'],
+    enum: ['assignment', 'status_update', 'general', 'registration', 'contact', 'support'],
     default: 'assignment',
   },
   isRead: {
@@ -24,6 +24,10 @@ const notificationSchema = new mongoose.Schema({
     default: false,
   },
   contactMessageId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'ContactMessage',
+  },
+  messageId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'ContactMessage',
   },

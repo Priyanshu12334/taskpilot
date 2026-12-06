@@ -3,12 +3,13 @@ import { useAuth } from '../context/AuthContext';
 import {
   Loader2, Shield, ShieldOff, Users, CheckCircle2, ArrowUpCircle,
   AlertCircle, Search, X, MessageSquare,
-  Clock, Trash2, XCircle, ChevronLeft, ChevronRight
+  Trash2, XCircle, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
 import Sidebar from '../components/Sidebar';
-import UserAvatar, { getRoleStyle } from '../components/UserAvatar';
+import UserAvatar from '../components/UserAvatar';
+import RoleBadge from '../components/RoleBadge';
 import { getRoleDetails } from '../utils/roleUtils';
 
 // ─── Toast ───────────────────────────────────────────────
@@ -59,26 +60,6 @@ function StatusBadge({ status, role }) {
         isBlocked ? 'bg-red-400' : isPending ? 'bg-amber-400' : 'bg-emerald-400'
       )} aria-hidden="true" />
       {label}
-    </span>
-  );
-}
-
-// ─── Role Badge ──────────────────────────────────────────
-function RoleBadge({ role }) {
-  const details = getRoleDetails(role);
-  const roleStyle = getRoleStyle(role);
-  // Preserve actual blue here because the global Tailwind palette maps blue to green.
-  const badgeStyle = roleStyle === 'bg-blue-600 border border-blue-400 text-white'
-    ? { backgroundColor: '#2563eb', borderColor: '#60a5fa' }
-    : undefined;
-
-  return (
-    <span className={clsx(
-      'inline-flex items-center gap-1.5 h-6 px-2 text-[11px] font-medium rounded-full sm:whitespace-nowrap sm:shrink-0 sm:h-auto sm:px-2 sm:py-0.5 sm:text-xs',
-      roleStyle
-    )} style={badgeStyle}>
-      {details.key === 'admin' ? <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> : details.key === 'pending' ? <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> : <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-      {role?.toLowerCase() === 'simpleuser' ? 'Pending' : role?.toLowerCase() === 'admin' ? 'Admin' : 'Member'}
     </span>
   );
 }

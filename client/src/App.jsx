@@ -13,10 +13,12 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Chat = lazy(() => import('./pages/Chat'));
 const AdminUsers = lazy(() => import('./pages/AdminUsers'));
+const ManageTasks = lazy(() => import('./pages/Dashboard'));
 const Team = lazy(() => import('./pages/Team'));
 const AccessRestricted = lazy(() => import('./pages/AccessRestricted'));
 const AccountBlocked = lazy(() => import('./pages/AccountBlocked'));
 const ContactUs = lazy(() => import('./pages/ContactUs'));
+const SupportInbox = lazy(() => import('./pages/SupportInbox'));
 
 // Protects public-only routes (/, /login, /register) from flashing for authenticated users
 const PublicOnlyRoute = ({ children }) => {
@@ -115,9 +117,11 @@ function App() {
 
             <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
             <Route path="/tasks" element={<PrivateRoute><TasksRoute /></PrivateRoute>} />
+            <Route path="/admin/tasks" element={<AdminRoute><ManageTasks manageTasks /></AdminRoute>} />
             <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
             <Route path="/chat" element={<ChatRoute><Chat /></ChatRoute>} />
             <Route path="/contact" element={<PrivateRoute><ContactUs /></PrivateRoute>} />
+            <Route path="/admin/support" element={<AdminRoute><SupportInbox /></AdminRoute>} />
             <Route path="/team" element={<TeamRoute><Team /></TeamRoute>} />
 
             {/* Admin-only route */}

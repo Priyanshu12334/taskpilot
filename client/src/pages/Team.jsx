@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search, Shield, Users } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../services/api';
 import Sidebar from '../components/Sidebar';
-import UserAvatar, { getRoleStyle } from '../components/UserAvatar';
+import UserAvatar from '../components/UserAvatar';
+import RoleBadge from '../components/RoleBadge';
 import { useAuth } from '../context/AuthContext';
 
 const USERS_PER_PAGE = 10;
@@ -27,25 +28,6 @@ function getFilterTabClassName(filter, isActive) {
 function getFilterTabStyle(filter, isActive) {
   if (filter === 'Member' && isActive) return { backgroundColor: '#2563eb' };
   return undefined;
-}
-
-function RoleBadge({ role }) {
-  const isAdmin = role?.toLowerCase() === 'admin';
-  const Icon = isAdmin ? Shield : Users;
-  const roleStyle = getRoleStyle(role);
-  const badgeStyle = roleStyle === 'bg-blue-600 border border-blue-400 text-white'
-    ? { backgroundColor: '#2563eb', borderColor: '#60a5fa' }
-    : undefined;
-
-  return (
-    <span className={clsx(
-      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-white sm:text-xs',
-      roleStyle
-    )} style={badgeStyle}>
-      <Icon className="h-3.5 w-3.5" />
-      {isAdmin ? 'Admin' : 'Member'}
-    </span>
-  );
 }
 
 function MemberName({ member, currentUserId }) {
@@ -269,7 +251,7 @@ export default function Team() {
                           <MemberName member={member} currentUserId={user?._id} />
                         </div>
                       </td>
-                      <td className="px-4 py-3"><RoleBadge role={member.role} /></td>
+                      <td className="px-4 py-3"><RoleBadge role={member.role} size="md" /></td>
                     </tr>
                   ))}
                   {!loading && loadError && (
@@ -295,7 +277,7 @@ export default function Team() {
                     <MemberAvatar member={member} />
                     <MemberName member={member} currentUserId={user?._id} />
                   </div>
-                  <RoleBadge role={member.role} />
+                  <RoleBadge role={member.role} size="md" />
                 </article>
               ))}
               {!loading && loadError && (

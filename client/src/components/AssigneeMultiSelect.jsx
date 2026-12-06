@@ -212,6 +212,9 @@ export default function AssigneeMultiSelect({
                     size="sm"
                   />
                   <span className="min-w-0 flex-1 truncate">{user.name}</span>
+                  {user.role?.toLowerCase() === 'admin' && (
+                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Admin</span>
+                  )}
                   <span
                     className={clsx(
                       "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
@@ -238,7 +241,7 @@ export default function AssigneeMultiSelect({
           type="button"
           onClick={closeDropdown}
           tabIndex={isOpen ? 0 : -1}
-          className="sticky bottom-0 w-full shrink-0 border-t border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-emerald-400 transition-colors hover:bg-white/5"
+          className="sticky bottom-0 w-full shrink-0 border-t border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white-100 transition-colors hover:bg-slate-800 focus:outline-none"
         >
           Done
         </button>

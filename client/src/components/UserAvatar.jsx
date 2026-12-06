@@ -24,20 +24,6 @@ export const getAvatarStyle = (user) => {
   return 'bg-blue-600 border-2 border-blue-400 text-white font-semibold';
 };
 
-export const getRoleStyle = (role) => {
-  const normalizedRole = role?.toLowerCase();
-  if (normalizedRole === 'pendinguser' || normalizedRole === 'simpleuser' || normalizedRole === 'pending') {
-    return 'bg-yellow-600 border border-yellow-400 text-white';
-  }
-  if (normalizedRole === 'admin') {
-    return 'bg-emerald-700 border border-emerald-500 text-white';
-  }
-  if (normalizedRole === 'member') {
-    return 'bg-blue-600 border border-blue-400 text-white';
-  }
-  return 'bg-blue-600 border border-blue-400 text-white';
-};
-
 export default function UserAvatar({
   user,
   size = 'sm',

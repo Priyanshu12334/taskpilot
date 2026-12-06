@@ -61,10 +61,10 @@ const getNotifications = async (req, res) => {
         delete log.senderName;
       });
       
-      // Fetch stored registration & contact notifications for admin
+      // Fetch stored registration and support notifications for admin
       const registrationNotifications = await Notification.find({
         user: req.user._id,
-        type: { $in: ['registration', 'contact'] }
+        type: { $in: ['registration', 'contact', 'support'] }
       })
         .populate('sender', 'name role status profilePhotoUrl')
         .populate({

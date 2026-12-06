@@ -1,14 +1,16 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  LayoutDashboard, ListTodo, MessageSquare, Settings, Users,
+  LayoutDashboard, ListTodo, ClipboardList, MessageSquare, Settings, Users, Inbox,
   X, Menu, Lock, HelpCircle, PanelLeft
 } from 'lucide-react';
 import clsx from 'clsx';
 import NotificationDropdown from './NotificationDropdown';
 import UserAvatar from './UserAvatar';
 import { getRoleDetails, hasTeamChatAccess, isApprovalPending } from '../utils/roleUtils';
+import api from '../services/api';
+import { socket } from '../socket';
 
 // ─── Nav config ──────────────────────────────────────────
 const BASE_NAV = [
@@ -20,9 +22,11 @@ const BASE_NAV = [
 ];
 const TEAM_NAV = { label: 'Team', icon: Users, path: '/team' };
 const ADMIN_NAV = { label: 'Users', icon: Users, path: '/admin/users' };
+const ADMIN_TASKS_NAV = { label: 'Manage Tasks', icon: ClipboardList, path: '/admin/tasks' };
+const ADMIN_SUPPORT_NAV = { label: 'Support Inbox', icon: Inbox, path: '/admin/support' };
 
 // ─── Reusable SidebarItem ────────────────────────────────
-function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, approvalLocked = false, lockedMessage, collapsed }) {
+function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled, approvalLocked = false, lockedMessage, collapsed, badgeCount = 0 }) {
   const content = (isActive, showDisabledIcon = disabled) => (
     <>
       <div className={clsx(
@@ -35,6 +39,11 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
         "flex-1 min-w-0 text-[13px] font-medium tracking-wide text-left overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
         collapsed ? "opacity-0" : "opacity-100"
       )}>{label}</span>
+      {badgeCount > 0 && (
+        <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-400 text-center text-[11px] font-bold leading-none text-slate-900">
+          {badgeCount > 99 ? '99+' : badgeCount}
+        </span>
+      )}
       {showDisabledIcon && (
         <div className={clsx(
           "bg-slate-800/50 p-1.5 rounded-md border border-white/5 ml-auto shrink-0 overflow-hidden transition-[opacity,width] duration-200 ease-in-out motion-reduce:transition-none",
@@ -51,12 +60,11 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
       <li className="list-none">
         <button
           type="button"
-          disabled
+          onClick={onLockedClick}
           aria-disabled="true"
-          tabIndex={-1}
           title="Available after approval"
           className={clsx(
-            "relative flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-50 cursor-not-allowed pointer-events-none gap-2.5 px-3"
+            "relative flex items-center w-full py-1.5 rounded-xl text-slate-200 opacity-50 cursor-not-allowed gap-2.5 px-3"
           )}
         >
           {content(false, false)}
@@ -114,7 +122,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
 }
 
 // ─── Main Sidebar ────────────────────────────────────────
-const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, collapsed = false, mobileDrawer = false, onToggleCollapse }) => (
+const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, collapsed = false, mobileDrawer = false, onToggleCollapse, onApprovalLockedClick, unreadSupportCount = 0 }) => (
   <div className="flex flex-col h-full">
     {/* Header / Logo */}
     <div className={clsx(
@@ -172,20 +180,20 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
             const role = user?.role?.toLowerCase();
             const isPendingUser = role !== 'admin' && isApprovalPending(user);
             const approvalLocked = item.approvalLocked === true
-              || (isPendingUser && ['/tasks', '/team'].includes(item.path))
-              || (isPendingUser && item.path === '/chat' && !hasTeamChatAccess(user));
+              || (isPendingUser && ['/tasks', '/chat', '/team'].includes(item.path));
             const isChatDisabled = item.requiresChat && !hasTeamChatAccess(user);
             
             return (
               <SidebarItem
                 key={item.path}
                 {...item}
+                badgeCount={item.path === '/admin/support' ? unreadSupportCount : 0}
                 collapsed={collapsed}
                 disabled={approvalLocked || isChatDisabled}
                 approvalLocked={approvalLocked}
                 lockedMessage={approvalLocked ? 'Available after approval' : 'Admin restricted access'}
                 onClick={() => setOpen(false)}
-                onLockedClick={undefined}
+                onLockedClick={approvalLocked ? onApprovalLockedClick : undefined}
               />
             );
           })}
@@ -230,6 +238,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
 export default function Sidebar() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => (
     typeof window !== 'undefined' && window.localStorage.getItem('taskpilot.sidebar.collapsed') === 'true'
@@ -237,6 +246,51 @@ export default function Sidebar() {
   const [isDesktop, setIsDesktop] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches
   ));
+  const [approvalToast, setApprovalToast] = useState(false);
+  const [unreadSupportCount, setUnreadSupportCount] = useState(0);
+  const approvalToastTimerRef = useRef(null);
+
+  const showApprovalToast = () => {
+    setApprovalToast(true);
+    if (approvalToastTimerRef.current) window.clearTimeout(approvalToastTimerRef.current);
+    approvalToastTimerRef.current = window.setTimeout(() => {
+      setApprovalToast(false);
+      approvalToastTimerRef.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => () => {
+    if (approvalToastTimerRef.current) window.clearTimeout(approvalToastTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (user?.role?.toLowerCase() !== 'admin') {
+      setUnreadSupportCount(0);
+      return undefined;
+    }
+
+    let isActive = true;
+    const fetchUnreadSupportCount = async () => {
+      try {
+        const response = await api.get('/support', { params: { page: 1, limit: 1 } });
+        if (isActive) setUnreadSupportCount(response.data.unreadCount || 0);
+      } catch (error) {
+        console.error('Failed to fetch unread support count', error);
+      }
+    };
+
+    const handleSupportInboxUpdate = () => fetchUnreadSupportCount();
+    socket.connect();
+    socket.on('newContactMessage', handleSupportInboxUpdate);
+    window.addEventListener('supportInboxUpdated', handleSupportInboxUpdate);
+    fetchUnreadSupportCount();
+
+    return () => {
+      isActive = false;
+      socket.off('newContactMessage', handleSupportInboxUpdate);
+      window.removeEventListener('supportInboxUpdated', handleSupportInboxUpdate);
+    };
+  }, [user?._id, user?.role, location.pathname]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 640px)');
@@ -279,17 +333,22 @@ export default function Sidebar() {
   const role = user?.role?.toLowerCase();
   const approvalPending = isApprovalPending(user);
   const navItems = role === 'admin'
-    ? [...BASE_NAV, ADMIN_NAV]
+    ? [BASE_NAV[0], BASE_NAV[1], ADMIN_TASKS_NAV, BASE_NAV[2], ADMIN_NAV, ADMIN_SUPPORT_NAV, BASE_NAV[3], BASE_NAV[4]]
     : role === 'member' && !approvalPending
-      ? [...BASE_NAV, TEAM_NAV]
+      ? [BASE_NAV[0], BASE_NAV[1], BASE_NAV[2], TEAM_NAV, BASE_NAV[3], BASE_NAV[4]]
       : approvalPending
-        ? [...BASE_NAV, { ...TEAM_NAV, approvalLocked: true }]
+      ? [BASE_NAV[0], { ...BASE_NAV[1], approvalLocked: true }, { ...BASE_NAV[2], approvalLocked: true }, { ...TEAM_NAV, approvalLocked: true }, BASE_NAV[3], BASE_NAV[4]]
         : BASE_NAV;
 
-  const contentProps = { user, navItems, setOpen, navigate, showNotifications: isDesktop };
+  const contentProps = { user, navItems, setOpen, navigate, showNotifications: isDesktop, onApprovalLockedClick: showApprovalToast, unreadSupportCount };
 
   return (
     <>
+      {approvalToast && (
+        <div role="status" aria-live="polite" className="fixed top-16 sm:top-5 right-4 z-[100] rounded-xl border border-amber-500/40 bg-amber-950/90 px-4 py-3 text-sm font-medium text-amber-200 shadow-2xl backdrop-blur">
+          Available after admin approval
+        </div>
+      )}
       {/* Mobile Top Header */}
       <header className={clsx(
         'sm:hidden fixed top-0 inset-x-0 w-full transition-colors duration-200',

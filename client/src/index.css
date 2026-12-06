@@ -8,7 +8,7 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -193,6 +193,15 @@ html {
     transform: translateY(-50%);
     pointer-events: none;
     z-index: 1;
+  }
+
+  /* Custom "dd-mm-yyyy" placeholder for an empty date input. */
+  .date-placeholder {
+    display: block;
+  }
+
+  .date-input-wrapper input[type="date"].is-empty::-webkit-datetime-edit {
+    opacity: 0;
   }
 
   @keyframes pulse-subtle {

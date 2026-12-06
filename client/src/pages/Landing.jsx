@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ArrowRight, ChevronDown, ShieldCheck, Users, Clock, Sparkles, Check, ArrowDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, Sparkles, Check, ArrowDown } from 'lucide-react';
 import { FaGithub, FaGlobe, FaLinkedin } from 'react-icons/fa';
 import { MdEmail } from 'react-icons/md';
 import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
-import { getRoleStyle } from '../components/UserAvatar';
+import RoleBadge from '../components/RoleBadge';
 
 export default function Landing() {
   const { isAuthenticated } = useAuth();
@@ -194,10 +194,7 @@ export default function Landing() {
 
               {/* Content (Right) */}
               <div className="reveal-item lg:col-span-7 flex flex-col justify-center lg:pl-4" data-reveal data-delay="110">
-                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('admin'))}>
-                  <ShieldCheck className="w-3 h-3" />
-                  <span>ADMIN ROLE</span>
-                </div>
+                <RoleBadge role="admin" size="md" className="mb-2.5 w-fit" />
                 <h3 className="text-lg sm:text-2xl font-bold text-white mb-2 tracking-tight leading-snug">
                   Approve users, create and assign tasks, monitor the team
                 </h3>
@@ -241,10 +238,7 @@ export default function Landing() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
               {/* Content (Left on desktop, Bottom on mobile) */}
               <div className="reveal-item order-2 lg:order-1 lg:col-span-7 flex flex-col justify-center lg:pr-4" data-reveal data-delay="110">
-                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('member'))}>
-                  <Users className="w-3 h-3" />
-                  <span>MEMBER ROLE</span>
-                </div>
+                <RoleBadge role="member" size="md" className="mb-2.5 w-fit" />
                 <h3 className="text-lg sm:text-2xl font-bold text-white mb-2 tracking-tight leading-snug">
                   View assigned tasks, update progress, complete tasks and collaborate
                 </h3>
@@ -320,10 +314,7 @@ export default function Landing() {
 
               {/* Content (Right) */}
               <div className="reveal-item lg:col-span-7 flex flex-col justify-center lg:pl-4" data-reveal data-delay="110">
-                <div className={clsx('inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold w-fit mb-2.5', getRoleStyle('pendinguser'))}>
-                  <Clock className="w-3 h-3" />
-                  <span>PENDING USER ROLE</span>
-                </div>
+                <RoleBadge role="simpleUser" size="md" className="mb-2.5 w-fit" />
                 <h3 className="text-lg sm:text-2xl font-bold text-white mb-2 tracking-tight leading-snug">
                   Register, wait for admin approval, then access TaskPilot
                 </h3>

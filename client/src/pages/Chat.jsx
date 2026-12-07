@@ -178,7 +178,24 @@ export default function Chat() {
     };
   }, []);
 
-  // Auto scroll to bottom when new messages arrive
+  // Lock chat shell to visual viewport on mobile to handle virtual keyboard
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const sync = () => {
+      const el = document.querySelector('[data-chat-shell]');
+      if (el) el.style.height = `${vv.height}px`;
+      window.scrollTo(0, 0);
+      const list = messageListRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
+    };
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+    };
+  }, []);
   useEffect(() => {
     const messageList = messageListRef.current;
     if (messageList) messageList.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
@@ -249,7 +266,7 @@ export default function Chat() {
   };
 
   return (
-    <div className="h-dvh bg-slate-900 text-white flex flex-col min-h-0 relative overflow-x-hidden sm:flex-row sm:h-screen sm:overflow-hidden">
+    <div data-chat-shell className="fixed inset-0 h-screen h-dvh bg-slate-900 text-white flex flex-col min-h-0 overflow-hidden sm:static sm:h-screen sm:flex-row sm:overflow-hidden" style={{ height: '100dvh' }}>
       
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
@@ -402,7 +419,8 @@ export default function Chat() {
             <input
               type="text"
               value={inputMessage}
-              onChange={handleInputChange}
+               onChange={handleInputChange}
+               onFocus={() => { const list = messageListRef.current; if (list) list.scrollTop = list.scrollHeight; }}
               placeholder="Type your message..."
                className="flex-1 h-11 rounded-xl bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none transition-all sm:bg-transparent sm:border sm:border-slate-800 sm:rounded-3xl sm:py-3 sm:placeholder:text-xs sm:font-medium sm:text-slate-200"
             />

@@ -171,7 +171,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
     </div>
 
     {/* Nav Section */}
-    <div className="flex-1 overflow-y-auto no-scrollbar space-y-6">
+    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-6">
       <div>
         <div className="h-[15px] mb-3" aria-hidden="true" />
         <ul className="space-y-0.5">
@@ -201,14 +201,15 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
     </div>
 
     {/* Footer / User Profile */}
-    <div className="mt-auto pt-4 border-t border-slate-800 space-y-3">
+    <div className="shrink-0 mt-auto pt-4 border-t border-slate-800 space-y-3 pb-3">
       <button
         type="button"
         onClick={() => { setOpen(false); navigate('/settings'); }}
         aria-label="Open profile settings"
         title={collapsed ? 'Profile settings' : undefined}
         className={clsx(
-          "flex w-full items-center rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 gap-2.5 p-1.5"
+          "flex w-full items-center rounded-2xl bg-slate-800 border-none group text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 gap-2.5 p-1.5",
+          collapsed && "flex-col items-center gap-1"
         )}
       >
         <div className="relative shrink-0">
@@ -219,15 +220,21 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
             photoClassName={getRoleDetails(user?.role).sidebarAvatarClass}
           />
         </div>
-        <div className={clsx(
-          "min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
-          collapsed ? "opacity-0" : "opacity-100"
-        )}>
-          <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
-          <p className={clsx("text-[10px] font-bold uppercase tracking-wider truncate", getRoleDetails(user?.role).textClass)}>
+        {collapsed ? (
+          <span className={clsx("text-[9px] font-semibold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded", getRoleDetails(user?.role).textClass)}>
             {getRoleDetails(user?.role).displayLabel}
-          </p>
-        </div>
+          </span>
+        ) : (
+          <div className={clsx(
+            "min-w-0 flex-1 rounded-lg px-2 py-1 -ml-2 overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
+            "opacity-100"
+          )}>
+            <p className="text-sm font-bold truncate text-white tracking-wide">{user?.name}</p>
+            <p className={clsx("text-[10px] font-bold uppercase tracking-wider truncate", getRoleDetails(user?.role).textClass)}>
+              {getRoleDetails(user?.role).displayLabel}
+            </p>
+          </div>
+        )}
       </button>
 
     </div>
@@ -389,7 +396,7 @@ export default function Sidebar() {
 
       {/* Desktop Sidebar */}
       <nav className={clsx(
-        'hidden sm:flex fixed top-0 left-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col h-screen z-50 transition-[width] duration-200 ease-out motion-reduce:transition-none',
+        'hidden sm:flex fixed top-0 left-0 bg-gradient-to-br from-slate-900 to-slate-900 p-4 flex-col h-[100dvh] z-50 transition-[width] duration-200 ease-out motion-reduce:transition-none',
         collapsed ? 'w-20' : 'w-64'
       )}>
         <SidebarContent

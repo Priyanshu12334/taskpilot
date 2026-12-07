@@ -281,13 +281,13 @@ export default function Chat() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-h-0 flex flex-col pt-16 pb-0 sm:pt-8 sm:p-10 relative z-10 sm:[margin-left:var(--taskpilot-sidebar-w,0px)]">
-        <header className="w-full p-3 sm:p-2 flex items-center justify-between shrink-0 border-b border-slate-700/50 bg-transparent">
+        <header className="w-full py-2 px-3 sm:p-4 flex items-center justify-between shrink-0 border-b border-white/[0.06] bg-transparent">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold mb-0.5 sm:mb-1 text-white">
+            <h2 className="text-base sm:text-2xl font-semibold mb-0.5 sm:mb-1 text-white">
               Team Chat
             </h2>
-            <p className="text-slate-400 text-xs sm:text-sm font-medium pb-3">Discuss tasks and share updates with your team.</p>
           </div>
+          <p className="text-slate-400 text-xs sm:text-sm font-medium pb-3 hidden sm:block">Discuss tasks and share updates with your team.</p>
         </header>
 
         {/* Chat Area */}

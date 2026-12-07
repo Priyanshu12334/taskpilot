@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  Loader2, Shield, ShieldOff, Users, CheckCircle2, ArrowUpCircle,
+  Shield, ShieldOff, Users, CheckCircle2, ArrowUpCircle,
   AlertCircle, Search, X, MessageSquare,
   Trash2, XCircle, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
-import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import RoleBadge from '../components/RoleBadge';
+import RefreshButton from '../components/RefreshButton';
 import { getRoleDetails } from '../utils/roleUtils';
 
 // ─── Toast ───────────────────────────────────────────────
@@ -508,8 +508,6 @@ export default function AdminUsers() {
         <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
         <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
-        <Sidebar />
-
         <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-0 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
           <div className="p-4 sm:p-12 max-w-7xl mx-auto w-full">
 
@@ -517,7 +515,7 @@ export default function AdminUsers() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-3">
-                  <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-white">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
                     User Management
                   </h1>
                 </div>
@@ -526,14 +524,11 @@ export default function AdminUsers() {
                 </p>
               </div>
               
-              <button 
+              <RefreshButton
                 onClick={() => { fetchUsers(true); fetchStats(); }}
                 disabled={refreshing}
-                className="flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 border border-slate-700 rounded-xl text-sm font-semibold text-white disabled:opacity-50 sm:px-5 sm:py-2.5"
-              >
-                <Loader2 className={clsx("w-4 h-4", refreshing && "animate-spin")} />
-                {refreshing ? 'Refreshing...' : 'Refresh List'}
-              </button>
+                ariaLabel="Refresh user list"
+              />
             </div>
 
              {/* Stats Overview */}

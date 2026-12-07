@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   LayoutDashboard, ListTodo, ClipboardList, MessageSquare, Settings, Users, Inbox,
@@ -9,8 +9,7 @@ import clsx from 'clsx';
 import NotificationDropdown from './NotificationDropdown';
 import UserAvatar from './UserAvatar';
 import { getRoleDetails, hasTeamChatAccess, isApprovalPending } from '../utils/roleUtils';
-import api from '../services/api';
-import { socket } from '../socket';
+import { useAppData } from '../context/AppDataContext';
 
 // ─── Nav config ──────────────────────────────────────────
 const BASE_NAV = [
@@ -238,7 +237,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
 export default function Sidebar() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
+  const { unreadSupportCount } = useAppData();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => (
     typeof window !== 'undefined' && window.localStorage.getItem('taskpilot.sidebar.collapsed') === 'true'
@@ -247,7 +246,6 @@ export default function Sidebar() {
     typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches
   ));
   const [approvalToast, setApprovalToast] = useState(false);
-  const [unreadSupportCount, setUnreadSupportCount] = useState(0);
   const approvalToastTimerRef = useRef(null);
 
   const showApprovalToast = () => {
@@ -262,35 +260,6 @@ export default function Sidebar() {
   useEffect(() => () => {
     if (approvalToastTimerRef.current) window.clearTimeout(approvalToastTimerRef.current);
   }, []);
-
-  useEffect(() => {
-    if (user?.role?.toLowerCase() !== 'admin') {
-      setUnreadSupportCount(0);
-      return undefined;
-    }
-
-    let isActive = true;
-    const fetchUnreadSupportCount = async () => {
-      try {
-        const response = await api.get('/support', { params: { page: 1, limit: 1 } });
-        if (isActive) setUnreadSupportCount(response.data.unreadCount || 0);
-      } catch (error) {
-        console.error('Failed to fetch unread support count', error);
-      }
-    };
-
-    const handleSupportInboxUpdate = () => fetchUnreadSupportCount();
-    socket.connect();
-    socket.on('newContactMessage', handleSupportInboxUpdate);
-    window.addEventListener('supportInboxUpdated', handleSupportInboxUpdate);
-    fetchUnreadSupportCount();
-
-    return () => {
-      isActive = false;
-      socket.off('newContactMessage', handleSupportInboxUpdate);
-      window.removeEventListener('supportInboxUpdated', handleSupportInboxUpdate);
-    };
-  }, [user?._id, user?.role, location.pathname]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 640px)');
@@ -340,7 +309,7 @@ export default function Sidebar() {
       ? [BASE_NAV[0], { ...BASE_NAV[1], approvalLocked: true }, { ...BASE_NAV[2], approvalLocked: true }, { ...TEAM_NAV, approvalLocked: true }, BASE_NAV[3], BASE_NAV[4]]
         : BASE_NAV;
 
-  const contentProps = { user, navItems, setOpen, navigate, showNotifications: isDesktop, onApprovalLockedClick: showApprovalToast, unreadSupportCount };
+  const contentProps = { user, navItems, setOpen, navigate, showNotifications: isDesktop, onApprovalLockedClick: showApprovalToast, unreadSupportCount: unreadSupportCount ?? 0 };
 
   return (
     <>

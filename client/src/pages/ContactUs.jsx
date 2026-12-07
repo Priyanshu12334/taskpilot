@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { 
-  HelpCircle, Wrench, Lightbulb, UserCheck, Mail, Globe, 
-  Github, Linkedin, ChevronDown, Send, CheckCircle2, 
-  Loader2, ArrowUpRight, MessageSquare, Inbox, Search,
+  Globe, ChevronDown, Send, CheckCircle2,
+  Loader2, Inbox, Search,
   X, Check, Clock, Eye, Filter, ChevronLeft, ChevronRight, CheckSquare, RotateCcw, Trash2
 } from 'lucide-react';
 import api from '../services/api';
@@ -14,6 +12,9 @@ import { socket } from '../socket';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 import RoleBadge from '../components/RoleBadge';
+import { useAppData } from '../context/AppDataContext';
+import { SiGmail } from 'react-icons/si';
+import { FaGithub, FaLinkedin } from 'react-icons/fa';
 
 let cachedInboxForUserId = null;
 let cachedAdminInbox = null;
@@ -51,18 +52,12 @@ function AdminInboxSkeleton() {
 
 export default function ContactUs({ supportInboxOnly = false }) {
   const { user } = useAuth();
+  const { unreadSupportCount: sharedUnreadSupportCount } = useAppData();
   const location = useLocation();
   const navigate = useNavigate();
   const openMessageModalRef = useRef(null);
   const isPendingUser = user?.role?.toLowerCase() === 'pendinguser';
   const isAdmin = user?.role?.toLowerCase() === 'admin';
-  const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
-  const [modalQueryType, setModalQueryType] = useState('General Query');
-  const [modalSubject, setModalSubject] = useState('');
-  const [modalMessage, setModalMessage] = useState('');
-  const [isSendingSupport, setIsSendingSupport] = useState(false);
-  const [supportToast, setSupportToast] = useState(null);
-  const supportToastTimerRef = useRef(null);
 
   if (cachedInboxForUserId !== user?._id) {
     cachedInboxForUserId = user?._id;
@@ -89,6 +84,12 @@ export default function ContactUs({ supportInboxOnly = false }) {
   const [totalPages, setTotalPages] = useState(cachedAdminInbox?.pages || 1);
   const [totalMessages, setTotalMessages] = useState(cachedAdminInbox?.total || 0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(cachedAdminInbox?.unreadCount || 0);
+
+  useEffect(() => {
+    if (typeof sharedUnreadSupportCount === 'number') {
+      setUnreadMessagesCount(sharedUnreadSupportCount);
+    }
+  }, [sharedUnreadSupportCount]);
 
   useEffect(() => {
     if (cachedInboxForUserId !== user?._id || !cachedAdminInbox) return;
@@ -185,19 +186,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
     openNotifiedMessage();
     return () => { isActive = false; };
   }, [location.pathname, location.search, location.state, isAdmin, supportInboxOnly, navigate]);
-
-  useEffect(() => () => {
-    if (supportToastTimerRef.current) window.clearTimeout(supportToastTimerRef.current);
-  }, []);
-
-  const showSupportToast = (type, message) => {
-    if (supportToastTimerRef.current) window.clearTimeout(supportToastTimerRef.current);
-    setSupportToast({ type, message });
-    supportToastTimerRef.current = window.setTimeout(() => {
-      setSupportToast(null);
-      supportToastTimerRef.current = null;
-    }, 4000);
-  };
 
   const fetchAdminSupportMessages = async (page = 1, category = 'All', status = 'All', search = '') => {
     const hasCachedInbox = cachedAdminInbox !== null;
@@ -311,49 +299,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
     }
   };
 
-  const supportOptions = [
-    {
-      id: 'general',
-      title: 'General Queries',
-      description: 'Have a question about TaskPilot or how something works?',
-      type: 'General Query',
-      icon: HelpCircle,
-      badgeColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-    },
-    {
-      id: 'technical',
-      title: 'Technical Support',
-      description: 'Facing a bug, error, or technical issue?',
-      type: 'Technical Issue',
-      icon: Wrench,
-      badgeColor: 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-    },
-    {
-      id: 'feedback',
-      title: 'Feedback & Suggestions',
-      description: 'Have an idea that could make TaskPilot better?',
-      type: 'Feedback',
-      icon: Lightbulb,
-      badgeColor: 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-    },
-    {
-      id: 'account',
-      title: 'Account & Access',
-      description: 'Need help with your account, pending approval, or access?',
-      type: 'Account / Access',
-      icon: UserCheck,
-      badgeColor: 'bg-purple-500/10 text-purple-400 border-purple-500/20'
-    }
-  ];
-
-  const handleCardClick = (type) => {
-    setModalQueryType(type);
-    setModalSubject('');
-    setModalMessage('');
-    setError('');
-    setIsSupportModalOpen(true);
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -388,28 +333,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
     }
   };
 
-  const handleSupportModalSubmit = async (event) => {
-    event.preventDefault();
-    if (!modalSubject.trim() || !modalMessage.trim() || isSendingSupport) return;
-
-    setIsSendingSupport(true);
-    try {
-      await api.post('/support', {
-        queryType: modalQueryType,
-        subject: modalSubject.trim(),
-        message: modalMessage.trim()
-      });
-      setIsSupportModalOpen(false);
-      setModalSubject('');
-      setModalMessage('');
-      showSupportToast('success', 'Your message has been sent successfully.');
-    } catch (submitError) {
-      showSupportToast('error', submitError.response?.data?.message || 'Failed to send your message. Please try again.');
-    } finally {
-      setIsSendingSupport(false);
-    }
-  };
-
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
   };
@@ -441,8 +364,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
-      <Sidebar />
-
       <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         {/* Page Header */}
         <header className="mb-8">
@@ -450,60 +371,9 @@ export default function ContactUs({ supportInboxOnly = false }) {
           <p className="text-slate-400 text-xs font-medium sm:text-sm">
             {supportInboxOnly
               ? 'Review and manage messages submitted through Contact Us.'
-              : "Have a question, found an issue, or need help with TaskPilot? Reach out to us and we'll be happy to help."}
+              : 'Send us a message and our team will review your query.'}
           </p>
         </header>
-
-        {!supportInboxOnly && <>
-        {/* ROLE-NEUTRAL "NEED HELP?" INFORMATION CARD */}
-        <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-7 mb-10 shadow-lg relative overflow-hidden">
-          <div className="max-w-3xl">
-            <div className="flex items-center gap-2.5 mb-2">
-              <h3 className="text-lg font-bold text-white tracking-tight sm:text-xl">Need Help?</h3>
-
-            </div>
-            <p className="text-xs text-slate-300 font-medium leading-relaxed mb-3 sm:text-sm">
-              Have a question, found an issue, or need assistance with your TaskPilot account? Send us a message and our team will get back to you.
-            </p>
-          </div>
-        </div>
-
-        {/* SUPPORT OPTIONS CARDS */}
-        <div className="mb-12">
-          <h2 className="text-lg font-bold text-white mb-6 sm:text-xl">Choose a Support Category</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {supportOptions.map((opt) => {
-              const IconComp = opt.icon;
-              return (
-                <div
-                  key={opt.id}
-                  className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 hover:border-slate-600 transition-all duration-300 flex flex-col justify-between group shadow-lg"
-                >
-                  <div>
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className={clsx("w-10 h-10 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-105 shadow-inner shrink-0", opt.badgeColor)}>
-                        <IconComp className="w-5 h-5" />
-                      </div>
-                      <h3 className="text-sm font-bold text-white leading-tight sm:text-base">{opt.title}</h3>
-                    </div>
-                    <p className="text-slate-400 text-xs font-medium leading-relaxed mb-6 sm:text-sm">
-                      {opt.description}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCardClick(opt.type)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center justify-center gap-2 group-hover:text-white border border-slate-700/50 sm:text-sm"
-                  >
-                    <span>Contact Support</span>
-                    <ArrowUpRight className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        </>}
 
         {/* ADMIN ONLY: SCALABLE INBOX-STYLE SUPPORT MESSAGES UI */}
         {isAdmin && supportInboxOnly && (
@@ -646,7 +516,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                           </span>
                           <span className="text-xs text-slate-400 truncate">({msg.email})</span>
 
-                          <RoleBadge role={msg.role || msg.sender?.role} variant="message-card" />
+                          <RoleBadge role={(msg.role || msg.sender?.role)?.toLowerCase()} />
                           {getQueryBadge(msg.queryType, true)}
 
                           {isResolved && (
@@ -750,7 +620,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   <div>
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-bold text-white text-sm sm:text-base">{selectedMessage.name}</span>
-                      <RoleBadge role={selectedMessage.role || selectedMessage.sender?.role} />
+                      <RoleBadge role={(selectedMessage.role || selectedMessage.sender?.role)?.toLowerCase()} />
                     </div>
                     <p className="text-xs text-slate-400 font-medium">{selectedMessage.email}</p>
                   </div>
@@ -868,12 +738,12 @@ export default function ContactUs({ supportInboxOnly = false }) {
 
         {!supportInboxOnly && <>
         {/* SEND US A MESSAGE & CONTACT INFORMATION GRID */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12 items-stretch">
           {/* Contact Form Column (2 Cols on Desktop) */}
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col justify-between h-full">
+          <div className="lg:col-span-2 bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col h-full">
             <div className="mb-6">
               <h2 className="text-lg font-bold text-white mb-1 sm:text-xl">Send Us a Message</h2>
-              <p className="text-xs text-slate-400 font-medium">Fill in the details below and we'll get back to you.</p>
+              <p className="text-xs text-slate-400 font-medium">Describe your issue or question and our team will review it.</p>
               {isPendingUser && (
                 <p className="mt-2 text-xs text-yellow-300">
                   Message the administrator to speed up your approval.
@@ -888,7 +758,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                 </div>
                 <h3 className="text-base font-bold text-white mb-2 sm:text-lg">Message Sent Successfully!</h3>
                 <p className="text-xs text-slate-300 font-medium max-w-md mx-auto mb-6 sm:text-sm">
-                  Thank you for reaching out. We have received your query and will respond as soon as possible.
+                  Thank you for reaching out. Your message has been sent to our team.
                 </p>
                 <button
                   type="button"
@@ -899,14 +769,14 @@ export default function ContactUs({ supportInboxOnly = false }) {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 {error && (
                   <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm font-medium">
                     {error}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Full Name
@@ -936,7 +806,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">
                       Query Type
@@ -978,7 +848,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   </label>
                   <textarea
                     required
-                    rows={5}
+                    rows={4}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Provide details about your query or feedback..."
@@ -989,16 +859,16 @@ export default function ContactUs({ supportInboxOnly = false }) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed sm:text-sm"
+                  className="w-full sm:w-auto px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed sm:text-sm"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span>Sending...</span>
                     </>
                   ) : (
                     <>
-                      <Send className="w-4 h-4" />
+                      <Send className="w-3.5 h-3.5" />
                       <span>Send Message</span>
                     </>
                   )}
@@ -1008,45 +878,28 @@ export default function ContactUs({ supportInboxOnly = false }) {
           </div>
 
           {/* CONTACT INFORMATION CARD */}
-          <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col justify-between h-full">
-            <div>
-              <h2 className="text-lg font-bold text-white mb-6 sm:text-xl">Get in touch</h2>
+          <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col items-stretch h-full">
+            <div className="w-full">
+              <h2 className="text-lg font-bold text-white mb-4 sm:text-xl">Get in touch</h2>
 
 
               {/* Contact Links */}
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {/* Email */}
-                <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group">
-                  <div className="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Email</p>
-                    <p className="text-xs lg:text-[11.5px] xl:text-xs font-medium text-slate-200 tracking-tight pr-1.5 transition-colors">
-                      suyalpriyanshu2@gmail.com
-                    </p>
-                  </div>
-                </div>
+                <a href="mailto:suyalpriyanshu2@gmail.com" target="_blank" rel="noopener noreferrer" className="flex h-12 items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/50 px-4 transition-colors hover:bg-slate-800/80">
+                  <SiGmail className="h-5 w-5 text-[#EA4335]" aria-hidden="true" />
+                  <span className="text-sm font-medium text-slate-200">Email</span>
+                </a>
 
                 {/* Portfolio */}
                 <a
-                  href="https://portfolio-ten-blond-87.vercel.app"
+                  href="https://priyanshusuyal.vercel.app"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group"
+                  className="flex h-12 items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/50 px-4 transition-colors hover:bg-slate-800/80"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Globe className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Portfolio</p>
-                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
-                        Priyanshu Suyal
-                      </p>
-                    </div>
-                    <ArrowUpRight className="w-4 h-4 text-slate-500 transition-colors" />
-                  </div>
+                  <Globe className="h-5 w-5 text-cyan-400" aria-hidden="true" />
+                  <span className="text-sm font-medium text-slate-200">Portfolio</span>
                 </a>
 
                 {/* GitHub */}
@@ -1054,20 +907,10 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   href="https://github.com/Priyanshu12334"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group"
+                  className="flex h-12 items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/50 px-4 transition-colors hover:bg-slate-800/80"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-700/50 border border-slate-600/50 text-slate-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Github className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">GitHub</p>
-                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
-                        Priyanshu12334
-                      </p>
-                    </div>
-                    <ArrowUpRight className="w-4 h-4 text-slate-500 transition-colors" />
-                  </div>
+                  <FaGithub className="h-5 w-5 text-white" aria-hidden="true" />
+                  <span className="text-sm font-medium text-slate-200">GitHub</span>
                 </a>
 
                 {/* LinkedIn */}
@@ -1075,26 +918,16 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   href="https://www.linkedin.com/in/priyanshu-suyal-5732b224a"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all group"
+                  className="flex h-12 items-center gap-3 rounded-xl border border-slate-700/50 bg-slate-800/50 px-4 transition-colors hover:bg-slate-800/80"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-[#0A9FE8]/10 border border-[#0A9FE8]/20 text-[#0A9FE8] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Linkedin className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">LinkedIn</p>
-                      <p className="text-xs font-medium text-slate-200 transition-colors sm:text-sm">
-                        Priyanshu Suyal
-                      </p>
-                    </div>
-                    <ArrowUpRight className="w-4 h-4 text-slate-500 transition-colors" />
-                  </div>
+                  <FaLinkedin className="h-5 w-5 text-[#0A66C2]" aria-hidden="true" />
+                  <span className="text-sm font-medium text-slate-200">LinkedIn</span>
                 </a>
               </div>
             </div>
 
-            <div className="mt-8 pt-6 border-t border-slate-800 text-xs text-slate-400 font-medium">
-              <p>Typical response time: Within 24 hours</p>
+            <div className="w-full mt-5 pt-5 border-t border-slate-800 text-xs text-slate-500 font-medium">
+              <p>We review every message personally.</p>
             </div>
           </div>
         </div>
@@ -1105,51 +938,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
         </footer>
         </>}
       </main>
-      {!supportInboxOnly && isSupportModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div role="dialog" aria-modal="true" aria-labelledby="contact-support-title" className="bg-slate-900 border border-slate-700/80 rounded-2xl p-6 sm:p-8 max-w-xl w-full shadow-2xl text-white">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <h2 id="contact-support-title" className="text-base font-bold text-white tracking-tight sm:text-lg">Contact Support</h2>
-              <button type="button" onClick={() => setIsSupportModalOpen(false)} className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors" aria-label="Close support form">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSupportModalSubmit} className="pt-5 space-y-4">
-              <div>
-                <label htmlFor="support-category" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Category</label>
-                <div className="relative">
-                  <select id="support-category" value={modalQueryType} onChange={(event) => setModalQueryType(event.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none appearance-none transition-colors cursor-pointer pr-10">
-                    {['General Query', 'Technical Issue', 'Account / Access', 'Feedback', 'Other'].map(category => <option key={category} value={category}>{category}</option>)}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
-              <div>
-                <label htmlFor="support-subject" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Subject</label>
-                <input id="support-subject" type="text" required maxLength={160} value={modalSubject} onChange={(event) => setModalSubject(event.target.value)} placeholder="Summary of your inquiry" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors" />
-              </div>
-              <div>
-                <label htmlFor="support-message" className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Message</label>
-                <textarea id="support-message" required maxLength={5000} rows={5} value={modalMessage} onChange={(event) => setModalMessage(event.target.value)} placeholder="Provide details about your query..." className="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors resize-none" />
-              </div>
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setIsSupportModalOpen(false)} className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors">Cancel</button>
-                <button type="submit" disabled={isSendingSupport} className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-                  {isSendingSupport ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  <span>{isSendingSupport ? 'Sending...' : 'Send Message'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {!supportInboxOnly && supportToast && (
-        <div role="status" aria-live="polite" className={clsx('fixed top-16 sm:top-5 right-4 z-[120] flex items-start gap-3 px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium backdrop-blur animate-[slideIn_0.25s_ease-out]', supportToast.type === 'success' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200' : 'bg-red-950/90 border-red-500/40 text-red-200')}>
-          {supportToast.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" /> : <X className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />}
-          <span className="flex-1 leading-snug">{supportToast.message}</span>
-          <button type="button" onClick={() => setSupportToast(null)} className="opacity-50 hover:opacity-100 transition shrink-0" aria-label="Dismiss notification"><X className="w-3.5 h-3.5" /></button>
-        </div>
-      )}
     </div>
   );
 }

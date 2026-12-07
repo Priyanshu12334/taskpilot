@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, Check, Loader2, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { socket } from '../socket';
 import api from '../services/api';
+import { useAppData } from '../context/AppDataContext';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -16,12 +16,15 @@ const isSupportNotification = (type) => type === 'contact' || type === 'support'
 export default function NotificationDropdown() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [notifications, setNotifications] = useState([]);
+  const {
+    notifications,
+    setNotifications,
+    refreshNotifications: fetchNotifications,
+    notificationsLoading: loading,
+    notificationsError: loadError
+  } = useAppData();
   const [isOpen, setIsOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const dropdownRef = useRef(null);
-  const notificationsRequestRef = useRef(null);
 
   const [lastReadTimestamp, setLastReadTimestamp] = useState(
     localStorage.getItem(`lastRead_${user?._id}`) || 0
@@ -41,35 +44,6 @@ export default function NotificationDropdown() {
   const isAllowed = ['admin', 'member'].includes(user?.role?.toLowerCase());
 
   useEffect(() => {
-    const userInfo = localStorage.getItem('userInfo');
-    if (!user || !isAllowed || !userInfo) return;
-    const { token } = JSON.parse(userInfo || '{}');
-    if (!token) return;
-
-    fetchNotifications();
-
-    socket.connect();
-    socket.on(`notification_${user._id}`, (newNotif) => {
-      setNotifications(prev => [newNotif, ...prev]);
-    });
-    const handleProfilePhotoUpdated = ({ userId, name, profilePhotoUrl }) => {
-      if (!userId) return;
-      const senderId = userId.toString();
-      setNotifications(current => current.map(notification => (
-        notification.sender?._id?.toString() === senderId
-          ? {
-              ...notification,
-              sender: {
-                ...notification.sender,
-                name: name || notification.sender.name,
-                profilePhotoUrl: profilePhotoUrl || ''
-              }
-            }
-          : notification
-      )));
-    };
-    socket.on('profilePhotoUpdated', handleProfilePhotoUpdated);
-
     // Close on click outside
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
@@ -79,37 +53,9 @@ export default function NotificationDropdown() {
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
-      socket.off(`notification_${user._id}`);
-      socket.off('profilePhotoUpdated', handleProfilePhotoUpdated);
-      socket.disconnect();
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [user?._id, user?.role, isAllowed]);
-
-  const fetchNotifications = async () => {
-    const userInfo = localStorage.getItem('userInfo');
-    if (!isAllowed || !userInfo) return;
-    const { token } = JSON.parse(userInfo || '{}');
-    if (!token) return;
-
-    try {
-      setLoading(true);
-      setLoadError(false);
-      console.log('[NotificationDropdown] 🔔 Fetching notifications...');
-      if (!notificationsRequestRef.current) {
-        notificationsRequestRef.current = api.get('/notifications');
-      }
-      const request = notificationsRequestRef.current;
-      const res = await request;
-      setNotifications(res.data);
-    } catch (err) {
-      setLoadError(true);
-      console.error('Failed to fetch notifications', err);
-    } finally {
-      notificationsRequestRef.current = null;
-      setLoading(false);
-    }
-  };
+  }, []);
 
   const handleToggle = async () => {
     const nextState = !isOpen;

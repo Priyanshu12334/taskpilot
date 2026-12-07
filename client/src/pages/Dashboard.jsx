@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, Plus, Edit2, Trash2, Check, Save, User, AlertTriangle, X, History, Clock, RefreshCw, ChevronDown, CheckCircle2, CheckCircle2 as CircleCheck, UserPlus, MessageSquare, Send, LayoutGrid, Calendar, Sparkles, ChevronLeft, ChevronRight, CheckSquare, ListTodo, ArrowRight } from 'lucide-react';
 import api, { isColdStartError } from '../services/api';
 import { socket } from '../socket';
 import clsx from 'clsx';
-import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import RoleBadge from '../components/RoleBadge';
+import RefreshButton from '../components/RefreshButton';
 import LogoutOverlay from '../components/LogoutOverlay';
 import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 import AvatarStack from '../components/AvatarStack';
@@ -357,35 +358,14 @@ let cachedTotalPages = null;
 let cachedWeeklyActivity = null;
 let cachedAssignableUsers = null;
 let cachedAssignableUsersForUserId = null;
-let manageTasksPrefetchRequests = null;
 const CACHE_STALE_TIME_MS = 60_000;
 const TEAM_WORKLOAD_PAGE_SIZE = 5;
 let cachedTasksRequestKey = null;
 let cachedTasksAt = 0;
 const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
 
-const prefetchManageTasksData = (userId) => {
-  if (!manageTasksPrefetchRequests) {
-    const tasks = api.get('/tasks', {
-      params: { page: 1, limit: 5, search: '', status: 'All', sort: 'latest', scope: 'all' },
-      skipRetry: true
-    });
-    const analytics = api.get('/tasks/team-analytics', { skipRetry: true });
-    const members = api.get('/user/assignable').then(response => {
-      cachedAssignableUsers = response.data;
-      cachedAssignableUsersForUserId = userId;
-      return response;
-    });
-    tasks.catch(() => {});
-    analytics.catch(() => {});
-    members.catch(() => {});
-    manageTasksPrefetchRequests = { tasks, analytics, members };
-  }
-  return manageTasksPrefetchRequests;
-};
-
 const StatsSkeletonCard = () => (
-  <div className="bg-slate-700/30 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-center shadow-lg shadow-black/10 shimmer-wrapper animate-pulse-subtle min-h-[96px]">
+  <div className="bg-slate-700/30 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-center shadow-lg shadow-black/10 animate-pulse min-h-[96px]">
     <div className="h-3 w-16 bg-slate-700/50 rounded mb-2.5"></div>
     <div className="h-8 w-12 bg-slate-700/50 rounded"></div>
   </div>
@@ -461,23 +441,93 @@ export default function Dashboard({ manageTasks = false }) {
     cachedWeeklyActivity = null;
     cachedAssignableUsers = null;
     cachedAssignableUsersForUserId = null;
-    manageTasksPrefetchRequests = null;
     cachedTasksRequestKey = null;
     cachedTasksAt = 0;
     cachedForUserId = user?._id;
   }
+  const queryClient = useQueryClient();
+  const dashboardQueryKey = ['dashboard-overview', user._id];
+  const manageTasksQueryKey = ['admin-manage-tasks', user._id];
+  const dashboardOverviewQuery = useQuery({
+    queryKey: dashboardQueryKey,
+    enabled: !isTasksPage && isAuthConfirmed && !isPendingApproval,
+    queryFn: async () => {
+      const [tasksResponse, weeklyResponse] = await Promise.all([
+        api.get('/tasks', {
+          params: { page: 1, limit: 5, search: '', status: 'All', sort: 'latest', scope: 'mine' }
+        }),
+        api.get('/tasks/weekly-activity')
+      ]);
+      return {
+        tasks: tasksResponse.data.tasks || [],
+        stats: tasksResponse.data.stats,
+        totalPages: tasksResponse.data.totalPages || 1,
+        weeklyActivity: weeklyResponse.data || []
+      };
+    }
+  });
+  const manageTasksQuery = useQuery({
+    queryKey: manageTasksQueryKey,
+    enabled: manageTasks && isAuthConfirmed && !isPendingApproval,
+    queryFn: async () => {
+      const [tasksResponse, analyticsResponse, usersResponse] = await Promise.all([
+        api.get('/tasks', {
+          params: { page: 1, limit: 5, search: '', status: 'All', sort: 'latest', scope: 'all' },
+          skipRetry: true
+        }),
+        api.get('/tasks/team-analytics', { skipRetry: true }),
+        api.get('/user/assignable')
+      ]);
+      const payload = analyticsResponse.data?.data ?? analyticsResponse.data?.analytics ?? analyticsResponse.data;
+      const teamStats = payload?.stats ?? payload?.teamStats;
+      const workload = payload?.workload ?? payload?.members ?? payload?.teamWorkload;
+      if (!teamStats || !Array.isArray(workload)) {
+        throw new Error('The team analytics response was incomplete.');
+      }
+      return {
+        tasks: tasksResponse.data.tasks || [],
+        stats: tasksResponse.data.stats,
+        totalPages: tasksResponse.data.totalPages || 1,
+        teamAnalytics: { stats: teamStats, workload },
+        users: usersResponse.data || []
+      };
+    }
+  });
+  const pageQueryKey = manageTasks ? manageTasksQueryKey : dashboardQueryKey;
+  const pageQueryData = manageTasks
+    ? manageTasksQuery.data
+    : (!isTasksPage ? dashboardOverviewQuery.data : undefined);
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [tasks, setTasks] = useState(cachedTasks || []);
+  const [localTasks, setLocalTasks] = useState(() => isTasksPage && !manageTasks ? cachedTasks || [] : []);
+  const tasks = pageQueryData?.tasks ?? localTasks;
+  const setTasks = useCallback((nextTasks) => {
+    if ((manageTasks || !isTasksPage) && queryClient.getQueryData(pageQueryKey)) {
+      queryClient.setQueryData(pageQueryKey, current => current && ({
+        ...current,
+        tasks: typeof nextTasks === 'function' ? nextTasks(current.tasks || []) : nextTasks
+      }));
+      return;
+    }
+    setLocalTasks(nextTasks);
+  }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
   const [expandedTaskIds, setExpandedTaskIds] = useState(() => new Set());
   const [deletingTaskIds, setDeletingTaskIds] = useState(() => new Set());
   const [taskPendingDelete, setTaskPendingDelete] = useState(null);
   const deleteTaskLocks = useRef(new Set());
   const [taskToasts, setTaskToasts] = useState([]);
   const taskToastTimers = useRef(new Map());
-  const [loadingTasks, setLoadingTasks] = useState(!cachedTasks);
+  const [localLoadingTasks, setLocalLoadingTasks] = useState(() => isTasksPage && !manageTasks ? !cachedTasks : true);
+  const loadingTasks = pageQueryData
+    ? false
+    : manageTasks
+      ? manageTasksQuery.isPending
+      : !isTasksPage
+        ? dashboardOverviewQuery.isPending
+        : localLoadingTasks;
+  const setLoadingTasks = setLocalLoadingTasks;
   const [refreshingTasks, setRefreshingTasks] = useState(false);
   const displayTasks = tasks.filter(task => {
     if (manageTasks) return true;
@@ -491,9 +541,30 @@ export default function Dashboard({ manageTasks = false }) {
     ));
     return isAssignedToUser;
   });
-  const [weeklyActivity, setWeeklyActivity] = useState(cachedWeeklyActivity || []);
-  const [loadingWeekly, setLoadingWeekly] = useState(!cachedWeeklyActivity);
-  const [chartError, setChartError] = useState('');
+  const [localWeeklyActivity, setLocalWeeklyActivity] = useState(() => isTasksPage ? cachedWeeklyActivity || [] : []);
+  const weeklyActivity = pageQueryData?.weeklyActivity ?? localWeeklyActivity;
+  const setWeeklyActivity = useCallback((nextActivity) => {
+    if (!manageTasks && !isTasksPage && queryClient.getQueryData(pageQueryKey)) {
+      queryClient.setQueryData(pageQueryKey, current => current && ({
+        ...current,
+        weeklyActivity: typeof nextActivity === 'function' ? nextActivity(current.weeklyActivity || []) : nextActivity
+      }));
+      return;
+    }
+    setLocalWeeklyActivity(nextActivity);
+  }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
+  const [localLoadingWeekly, setLocalLoadingWeekly] = useState(() => isTasksPage ? !cachedWeeklyActivity : true);
+  const loadingWeekly = pageQueryData
+    ? false
+    : !isTasksPage
+      ? dashboardOverviewQuery.isPending
+      : localLoadingWeekly;
+  const setLoadingWeekly = setLocalLoadingWeekly;
+  const [localChartError, setLocalChartError] = useState('');
+  const chartError = !isTasksPage && dashboardOverviewQuery.error
+    ? 'Failed to load task activity chart.'
+    : localChartError;
+  const setChartError = setLocalChartError;
   const [showColdStartNotice, setShowColdStartNotice] = useState(false);
   const tasksColdRetryTimerRef = useRef(null);
   const weeklyColdRetryTimerRef = useRef(null);
@@ -519,7 +590,7 @@ export default function Dashboard({ manageTasks = false }) {
 
     const timerId = window.setTimeout(() => {
       setShowColdStartNotice(true);
-    }, 8000);
+    }, 3000);
 
     return () => window.clearTimeout(timerId);
   }, [isPendingApproval, isTasksPage, loadingTasks, loadingWeekly]);
@@ -580,15 +651,26 @@ export default function Dashboard({ manageTasks = false }) {
   useEffect(() => {
     if (!taskPendingDelete) return undefined;
     const closeOnEscape = (event) => {
-      if (event.key === 'Escape') setTaskPendingDelete(null);
+      if (event.key === 'Escape' && !deleteTaskLocks.current.has(taskPendingDelete._id)) setTaskPendingDelete(null);
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [taskPendingDelete]);
   
-  const [usersList, setUsersList] = useState(() => (
-    cachedAssignableUsersForUserId === user?._id ? cachedAssignableUsers || [] : []
+  const [localUsersList, setLocalUsersList] = useState(() => (
+    !manageTasks && cachedAssignableUsersForUserId === user?._id ? cachedAssignableUsers || [] : []
   ));
+  const usersList = pageQueryData?.users ?? localUsersList;
+  const setUsersList = useCallback((nextUsers) => {
+    if (manageTasks && queryClient.getQueryData(pageQueryKey)) {
+      queryClient.setQueryData(pageQueryKey, current => current && ({
+        ...current,
+        users: typeof nextUsers === 'function' ? nextUsers(current.users || []) : nextUsers
+      }));
+      return;
+    }
+    setLocalUsersList(nextUsers);
+  }, [manageTasks, pageQueryKey, queryClient]);
   const [filter, setFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
@@ -596,13 +678,38 @@ export default function Dashboard({ manageTasks = false }) {
   const [currentPage, setCurrentPage] = useState(1);
   const taskRequestRef = useRef(null);
   const weeklyActivityRequestRef = useRef(null);
-  const [totalPages, setTotalPages] = useState(cachedTotalPages || 1);
-  const [stats, setStats] = useState(cachedStats || { total: 0, pending: 0, completed: 0, inProgress: 0 });
-  const [teamAnalytics, setTeamAnalytics] = useState(null);
-  const [loadingTeamAnalytics, setLoadingTeamAnalytics] = useState(Boolean(manageTasks));
+  const [localTotalPages, setLocalTotalPages] = useState(() => isTasksPage && !manageTasks ? cachedTotalPages || 1 : 1);
+  const totalPages = pageQueryData?.totalPages ?? localTotalPages;
+  const setTotalPages = useCallback((nextPages) => {
+    if ((manageTasks || !isTasksPage) && queryClient.getQueryData(pageQueryKey)) {
+      queryClient.setQueryData(pageQueryKey, current => current && ({
+        ...current,
+        totalPages: typeof nextPages === 'function' ? nextPages(current.totalPages || 1) : nextPages
+      }));
+      return;
+    }
+    setLocalTotalPages(nextPages);
+  }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
+  const [localStats, setLocalStats] = useState(() => isTasksPage && !manageTasks ? cachedStats || { total: 0, pending: 0, completed: 0, inProgress: 0 } : null);
+  const stats = pageQueryData?.stats ?? localStats;
+  const setStats = useCallback((nextStats) => {
+    if ((manageTasks || !isTasksPage) && queryClient.getQueryData(pageQueryKey)) {
+      queryClient.setQueryData(pageQueryKey, current => current && ({
+        ...current,
+        stats: typeof nextStats === 'function' ? nextStats(current.stats) : nextStats
+      }));
+      return;
+    }
+    setLocalStats(nextStats);
+  }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
+  const teamAnalytics = pageQueryData?.teamAnalytics ?? null;
+  const loadingTeamAnalytics = manageTasks
+    ? manageTasksQuery.isPending
+    : false;
   const [isRefreshingManageTasks, setIsRefreshingManageTasks] = useState(false);
-  const [teamAnalyticsError, setTeamAnalyticsError] = useState('');
-  const teamAnalyticsRequestRef = useRef(null);
+  const teamAnalyticsError = manageTasksQuery.error
+    ? manageTasksQuery.error.response?.data?.message || manageTasksQuery.error.message || 'Unable to load team analytics.'
+    : '';
   useLayoutEffect(() => {
     if (!manageTasks || !user) return;
 
@@ -632,47 +739,24 @@ export default function Dashboard({ manageTasks = false }) {
   const [extraCount, setExtraCount] = useState(0); 
   const alertTimer = useRef(null);
 
-  const fetchTeamAnalytics = useCallback(async ({ showLoading = false, force = false } = {}) => {
-    if (!manageTasks) return;
-    if (teamAnalyticsRequestRef.current && !force) return teamAnalyticsRequestRef.current;
-    if (showLoading) setLoadingTeamAnalytics(true);
-    setTeamAnalyticsError('');
-    const request = !force && manageTasksPrefetchRequests?.analytics
-      ? manageTasksPrefetchRequests.analytics
-      : api.get('/tasks/team-analytics', { skipRetry: true });
-    if (manageTasksPrefetchRequests?.analytics === request) manageTasksPrefetchRequests.analytics = null;
-    teamAnalyticsRequestRef.current = request;
-    try {
-      const response = await request;
-      if (teamAnalyticsRequestRef.current !== request) return;
-      const payload = response.data?.data ?? response.data?.analytics ?? response.data;
-      const stats = payload?.stats ?? payload?.teamStats;
-      const workload = payload?.workload ?? payload?.members ?? payload?.teamWorkload;
-      if (!stats || !Array.isArray(workload)) {
-        throw new Error('The team analytics response was incomplete.');
-      }
-      setTeamAnalytics({ stats, workload });
-      console.info('[Manage Tasks] Team analytics loaded:', {
-        total: stats.total,
-        members: workload.length
-      });
-    } catch (error) {
-      const message = error.response?.data?.message || error.message || 'Unable to load team analytics.';
-      if (teamAnalyticsRequestRef.current === request) {
-        console.error('[Manage Tasks] Failed to load team analytics:', {
-          status: error.response?.status,
-          message,
-          response: error.response?.data
-        });
-        setTeamAnalyticsError(message);
-      }
-    } finally {
-      if (teamAnalyticsRequestRef.current === request) {
-        teamAnalyticsRequestRef.current = null;
-        if (showLoading || force) setLoadingTeamAnalytics(false);
-      }
+  useEffect(() => {
+    if (!dashboardOverviewQuery.data || isPendingApproval) return;
+    if (user?.role?.toLowerCase() === 'admin') {
+      setShowReminder(false);
+      return;
     }
-  }, [manageTasks]);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+    const urgent = dashboardOverviewQuery.data.tasks.filter(task => (
+      task.status !== 'Completed'
+      && task.dueDate
+      && new Date(task.dueDate).setHours(0, 0, 0, 0) === tomorrow.getTime()
+    ));
+    setUrgentTasksCount(urgent.length);
+    setShowReminder(urgent.length > 0 || (dashboardOverviewQuery.data.stats?.pending || 0) > 0);
+  }, [dashboardOverviewQuery.data, isPendingApproval, user?.role]);
 
   useEffect(() => {
     setTeamWorkloadPage(page => Math.min(page, teamWorkloadTotalPages));
@@ -724,9 +808,7 @@ export default function Dashboard({ manageTasks = false }) {
     if (usersFetchedRef.current) return;
     if (usersFetchRef.current) return usersFetchRef.current;
 
-    const request = manageTasksPrefetchRequests?.members || api.get('/user/assignable');
-    if (manageTasksPrefetchRequests?.members === request) manageTasksPrefetchRequests.members = null;
-    usersFetchRef.current = request
+    usersFetchRef.current = api.get('/user/assignable')
       .then(res => {
         setUsersList(res.data);
         cachedAssignableUsers = res.data;
@@ -741,8 +823,8 @@ export default function Dashboard({ manageTasks = false }) {
   };
 
   useEffect(() => {
-    if (!manageTasks && !isPendingApproval) fetchUsers();
-  }, [manageTasks, isPendingApproval]);
+    if (isTasksPage && !manageTasks && !isPendingApproval) fetchUsers();
+  }, [isTasksPage, manageTasks, isPendingApproval]);
 
   useEffect(() => {
     const handleProfilePhotoUpdated = ({ userId, name, profilePhotoUrl }) => {
@@ -797,7 +879,7 @@ export default function Dashboard({ manageTasks = false }) {
   // Listen for completion alerts (Admin only)
   useEffect(() => {
     if (user?.role?.toLowerCase() === 'admin') {
-      socket.on('taskCompletedAlert', (data) => {
+      const handleTaskCompletedAlert = (data) => {
         if (data.userId !== user._id) {
           setCompletionAlert(prev => {
             if (prev) {
@@ -814,9 +896,10 @@ export default function Dashboard({ manageTasks = false }) {
             setExtraCount(0);
           }, 5000);
         }
-      });
+      };
+      socket.on('taskCompletedAlert', handleTaskCompletedAlert);
       return () => {
-        socket.disconnect();
+        socket.off('taskCompletedAlert', handleTaskCompletedAlert);
         if (alertTimer.current) clearTimeout(alertTimer.current);
       };
     }
@@ -824,9 +907,8 @@ export default function Dashboard({ manageTasks = false }) {
 
   // 1. Fetch Tasks from Backend
   const previousTaskFiltersRef = useRef({ filter, searchQuery: debouncedSearchQuery, sortOrder });
-  const manageTasksInitialFetchKeyRef = useRef(null);
   useEffect(() => {
-    if (manageTasks && !isAuthConfirmed) return;
+    if (!isTasksPage || manageTasks) return;
     if (isPendingApproval) {
       setLoadingTasks(false);
       setRefreshingTasks(false);
@@ -834,11 +916,6 @@ export default function Dashboard({ manageTasks = false }) {
     }
 
     const previousFilters = previousTaskFiltersRef.current;
-    const isInitialManageTasksFetch = manageTasks && manageTasksInitialFetchKeyRef.current !== location.key;
-    if (isInitialManageTasksFetch) {
-      manageTasksInitialFetchKeyRef.current = location.key;
-      setLoadingTasks(true);
-    }
     const filtersChanged = previousFilters.filter !== filter
       || previousFilters.searchQuery !== debouncedSearchQuery
       || previousFilters.sortOrder !== sortOrder;
@@ -846,14 +923,6 @@ export default function Dashboard({ manageTasks = false }) {
 
     if (filtersChanged && currentPage !== 1) {
       setCurrentPage(1);
-      return;
-    }
-    if (isInitialManageTasksFetch) {
-      void Promise.all([
-        fetchTasks(false, false),
-        fetchTeamAnalytics({ showLoading: true }),
-        fetchUsers()
-      ]);
       return;
     }
     const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, user?.role, user?.status, manageTasks]);
@@ -869,8 +938,8 @@ export default function Dashboard({ manageTasks = false }) {
       return;
     }
     if (!cachedTasks) setLoadingTasks(true);
-    fetchTasks(false, isInitialManageTasksFetch ? false : cachedTasks !== null);
-  }, [currentPage, filter, sortOrder, debouncedSearchQuery, user?._id, user?.role, user?.status, isPendingApproval, manageTasks, isAuthConfirmed, location.key]);
+    fetchTasks(false, cachedTasks !== null);
+  }, [currentPage, filter, sortOrder, debouncedSearchQuery, user?._id, user?.role, user?.status, isPendingApproval, manageTasks, isAuthConfirmed]);
 
   const fetchTasks = async (force = false, silent = false) => {
     if (isPendingApproval) {
@@ -888,9 +957,7 @@ export default function Dashboard({ manageTasks = false }) {
     if (!force && taskRequestRef.current?.key === requestKey) {
       return taskRequestRef.current.promise;
     }
-    const request = !force && manageTasks && manageTasksPrefetchRequests?.tasks
-      ? manageTasksPrefetchRequests.tasks
-      : api.get('/tasks', {
+    const request = api.get('/tasks', {
       params: {
         page: currentPage,
         limit: 5,
@@ -901,7 +968,6 @@ export default function Dashboard({ manageTasks = false }) {
       },
       ...(manageTasks ? { skipRetry: true } : {})
     });
-    if (manageTasksPrefetchRequests?.tasks === request) manageTasksPrefetchRequests.tasks = null;
     taskRequestRef.current = { key: requestKey, promise: request };
     if (!silent) {
       if (cachedTasks) setRefreshingTasks(true);
@@ -1025,7 +1091,7 @@ export default function Dashboard({ manageTasks = false }) {
   };
 
   useEffect(() => {
-    if (manageTasks || isPendingApproval) {
+    if (!isTasksPage || manageTasks || isPendingApproval) {
       setLoadingWeekly(false);
       return;
     }
@@ -1034,17 +1100,35 @@ export default function Dashboard({ manageTasks = false }) {
   }, [user?._id, user?.role, user?.status, isPendingApproval, manageTasks]);
 
   useEffect(() => {
-    if (!isAuthConfirmed || isPendingApproval) return;
+    if (!isTasksPage || !isAuthConfirmed || isPendingApproval) return;
     if (!manageTasks && loadingTasks && !taskRequestRef.current) {
       fetchTasks(true);
     }
     if (!manageTasks && loadingWeekly && !weeklyActivityRequestRef.current) {
       fetchWeeklyActivity(true);
     }
-    if (!usersFetchedRef.current && !usersFetchRef.current) {
+    if (!manageTasks && !usersFetchedRef.current && !usersFetchRef.current) {
       fetchUsers();
     }
   }, [isAuthConfirmed, isPendingApproval, manageTasks]);
+
+  const refreshTaskDataAfterMutation = async ({ refreshWeekly = false } = {}) => {
+    if (manageTasks) {
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: manageTasksQueryKey, refetchType: 'all' }),
+        queryClient.invalidateQueries({ queryKey: dashboardQueryKey, refetchType: 'all' })
+      ]);
+    }
+    if (!isTasksPage) {
+      return queryClient.invalidateQueries({ queryKey: dashboardQueryKey });
+    }
+    await fetchTasks(true);
+    if (refreshWeekly) await fetchWeeklyActivity(true);
+  };
+  const invalidateManageTasksQueries = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: manageTasksQueryKey, refetchType: 'all' }),
+    queryClient.invalidateQueries({ queryKey: dashboardQueryKey, refetchType: 'all' })
+  ]);
 
   // 2. Handle Add Task Submit
   const [taskError, setTaskError] = useState('');
@@ -1101,9 +1185,7 @@ export default function Dashboard({ manageTasks = false }) {
         });
       }
       setIsTaskCreationPending(false);
-      await fetchTasks(true);
-      await fetchTeamAnalytics({ force: true });
-      if (!manageTasks) await fetchWeeklyActivity(true);
+      await refreshTaskDataAfterMutation({ refreshWeekly: true });
       setTitle('');
       setDescription('');
       setStatus('Pending');
@@ -1134,42 +1216,45 @@ export default function Dashboard({ manageTasks = false }) {
     const taskSnapshot = tasks;
     const statsSnapshot = stats;
     const pagesSnapshot = totalPages;
-    const pageSnapshot = currentPage;
     const activitySnapshot = weeklyActivity;
     const taskToDelete = tasks.find(task => task._id === taskId);
     deleteTaskLocks.current.add(taskId);
     setDeletingTaskIds(current => new Set(current).add(taskId));
     await new Promise(resolve => requestAnimationFrame(resolve));
     const removeTask = list => list?.filter(task => task._id !== taskId) || [];
-    const nextTasks = removeTask(taskSnapshot);
-    setTasks(nextTasks);
-    cachedTasks = removeTask(cachedTasks);
-    if (taskToDelete) {
-      const nextStats = {
-        ...statsSnapshot,
-        total: Math.max(0, statsSnapshot.total - 1),
-        pending: Math.max(0, statsSnapshot.pending - (taskToDelete.status === 'Pending' ? 1 : 0)),
-        completed: Math.max(0, statsSnapshot.completed - (taskToDelete.status === 'Completed' ? 1 : 0)),
-        inProgress: Math.max(0, (statsSnapshot.inProgress || 0) - (taskToDelete.status === 'In Progress' ? 1 : 0)),
-        overdue: Math.max(0, (statsSnapshot.overdue || 0) - (taskToDelete.status !== 'Completed' && taskToDelete.dueDate && new Date(taskToDelete.dueDate) < new Date() ? 1 : 0))
-      };
-      setStats(nextStats);
-      cachedStats = nextStats;
-      if (taskToDelete.createdAt && new Date(taskToDelete.createdAt) >= new Date(Date.now() - 7 * 86400000)) {
-        setWeeklyActivity(current => current.filter(activity => activity.createdAt !== taskToDelete.createdAt));
-        cachedWeeklyActivity = activitySnapshot.filter(activity => activity.createdAt !== taskToDelete.createdAt);
-      }
-    }
-    if (nextTasks.length === 0 && currentPage > 1) {
-      setCurrentPage(page => Math.max(1, page - 1));
-      setTotalPages(Math.max(1, pagesSnapshot - 1));
-      cachedTotalPages = Math.max(1, pagesSnapshot - 1);
-    }
 
     try {
       await api.delete(`/tasks/${taskId}`);
-      await fetchTasks(true);
-      await fetchTeamAnalytics({ force: true });
+      const nextTasks = removeTask(taskSnapshot);
+      setTasks(nextTasks);
+      cachedTasks = removeTask(cachedTasks);
+      if (taskToDelete) {
+        const nextStats = {
+          ...statsSnapshot,
+          total: Math.max(0, statsSnapshot.total - 1),
+          pending: Math.max(0, statsSnapshot.pending - (taskToDelete.status === 'Pending' ? 1 : 0)),
+          completed: Math.max(0, statsSnapshot.completed - (taskToDelete.status === 'Completed' ? 1 : 0)),
+          inProgress: Math.max(0, (statsSnapshot.inProgress || 0) - (taskToDelete.status === 'In Progress' ? 1 : 0)),
+          overdue: Math.max(0, (statsSnapshot.overdue || 0) - (taskToDelete.status !== 'Completed' && taskToDelete.dueDate && new Date(taskToDelete.dueDate) < new Date() ? 1 : 0))
+        };
+        setStats(nextStats);
+        cachedStats = nextStats;
+        if (taskToDelete.createdAt && new Date(taskToDelete.createdAt) >= new Date(Date.now() - 7 * 86400000)) {
+          setWeeklyActivity(current => current.filter(activity => activity.createdAt !== taskToDelete.createdAt));
+          cachedWeeklyActivity = activitySnapshot.filter(activity => activity.createdAt !== taskToDelete.createdAt);
+        }
+      }
+      if (nextTasks.length === 0 && currentPage > 1) {
+        setCurrentPage(page => Math.max(1, page - 1));
+        setTotalPages(Math.max(1, pagesSnapshot - 1));
+        cachedTotalPages = Math.max(1, pagesSnapshot - 1);
+      }
+      setTaskPendingDelete(null);
+      if (manageTasks) {
+        await invalidateManageTasksQueries();
+      } else if (!isTasksPage) {
+        await queryClient.invalidateQueries({ queryKey: dashboardQueryKey, refetchType: 'all' });
+      }
       const toastId = Date.now();
       setTaskToasts(current => [...current, { id: toastId, type: 'delete-success', message: 'Task deleted successfully.' }]);
       taskToastTimers.current.set(toastId, setTimeout(() => {
@@ -1178,15 +1263,6 @@ export default function Dashboard({ manageTasks = false }) {
       }, 3500));
     } catch (error) {
       console.error(error);
-      setTasks(taskSnapshot);
-      cachedTasks = taskSnapshot;
-      setStats(statsSnapshot);
-      cachedStats = statsSnapshot;
-      setWeeklyActivity(activitySnapshot);
-      cachedWeeklyActivity = activitySnapshot;
-      setTotalPages(pagesSnapshot);
-      cachedTotalPages = pagesSnapshot;
-      setCurrentPage(pageSnapshot);
       const toastId = Date.now();
       setTaskToasts(current => [...current, { id: toastId, type: 'error', message: error.response?.data?.message || 'Failed to delete task. Please try again.' }]);
       taskToastTimers.current.set(toastId, setTimeout(() => {
@@ -1302,8 +1378,7 @@ export default function Dashboard({ manageTasks = false }) {
       }
 
       await api.put(`/tasks/${taskId}`, payload);
-      await fetchTasks(true);
-      if (manageTasks) await fetchTeamAnalytics({ force: true });
+      await refreshTaskDataAfterMutation();
       setEditingTask(null);
       addTaskToast('Task updated successfully');
     } catch (error) {
@@ -1391,10 +1466,7 @@ export default function Dashboard({ manageTasks = false }) {
     if (isRefreshingManageTasks) return;
     setIsRefreshingManageTasks(true);
     try {
-      await Promise.all([
-        fetchTeamAnalytics({ force: true, showLoading: true }),
-        fetchTasks(true)
-      ]);
+      await invalidateManageTasksQueries();
     } finally {
       setIsRefreshingManageTasks(false);
     }
@@ -1408,8 +1480,6 @@ export default function Dashboard({ manageTasks = false }) {
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
-
-      <Sidebar />
 
       {/* Main Content Area */}
       <main ref={mainContentRef} className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
@@ -1429,8 +1499,6 @@ export default function Dashboard({ manageTasks = false }) {
                 setIsNavigatingToManageTasks(true);
                 window.setTimeout(() => navigate('/admin/tasks#create-task'), 250);
               }}
-              onMouseEnter={() => { void Promise.all(Object.values(prefetchManageTasksData(user?._id))).catch(() => {}); }}
-              onFocus={() => { void Promise.all(Object.values(prefetchManageTasksData(user?._id))).catch(() => {}); }}
               className="inline-flex min-h-10 w-auto shrink-0 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-2 text-sm font-medium text-white transition-colors duration-200 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
             >
               <Plus className="h-3 w-3" aria-hidden="true" />
@@ -1438,17 +1506,12 @@ export default function Dashboard({ manageTasks = false }) {
             </button>
           )}
           {manageTasks && user?.role?.toLowerCase() === 'admin' && (
-            <button
-              type="button"
+            <RefreshButton
               onClick={handleRefreshManageTasks}
               disabled={isRefreshingManageTasks}
-              aria-label="Refresh Manage Tasks data"
-              title="Refresh"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-2 text-sm font-semibold text-slate-300 transition-colors hover:bg-slate-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-3"
-            >
-              <RefreshCw className={clsx("h-4 w-4", isRefreshingManageTasks && "animate-spin")} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
+              ariaLabel="Refresh Manage Tasks data"
+              className="self-start"
+            />
           )}
         </header>
 
@@ -1498,7 +1561,7 @@ export default function Dashboard({ manageTasks = false }) {
                   <p className="text-xs text-slate-400">
                     {urgentTasksCount > 0 
                       ? <>You have <span className="text-amber-200 font-bold">{urgentTasksCount} task(s)</span> due tomorrow. Don't forget to check them!</>
-                      : <>You have <span className="text-amber-200 font-bold">{stats.pending} pending task(s)</span>. Keep up the great work!</>
+                      : <>You have <span className="text-amber-200 font-bold">{stats?.pending ?? '—'} pending task(s)</span>. Keep up the great work!</>
                     }
                   </p>
                 </div>
@@ -1525,7 +1588,7 @@ export default function Dashboard({ manageTasks = false }) {
               </p>
             )}
             {/* Stats Cards Row */}
-            <div className={clsx("grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-y-3 gap-x-3 sm:gap-x-4 mb-12", !loadingTasks && contentFadeClass)}>
+        <div className={clsx("grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-y-3 gap-x-3 sm:gap-x-4 mb-12", !loadingTasks && stats && contentFadeClass)}>
           {loadingTasks ? (
             <>
               <StatsSkeletonCard />
@@ -1534,42 +1597,51 @@ export default function Dashboard({ manageTasks = false }) {
               <StatsSkeletonCard />
               <StatsSkeletonCard />
             </>
-          ) : (
+          ) : stats ? (
             <>
               {/* Total Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#252B2F' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Total Tasks</h3>
                 <p className="text-[28px] leading-none font-bold text-white">{stats.total}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">{user?.role?.toLowerCase() === 'member' ? 'Assigned to you' : 'Tasks in workspace'}</p>
               </div>
               
               {/* Pending Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#252B2F' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Pending</h3>
                 <p className="text-[28px] leading-none font-bold text-amber-500">{stats.pending}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Not started yet</p>
               </div>
               
               {/* In Progress Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#252B2F' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">In Progress</h3>
                 <p className="text-[28px] leading-none font-bold text-sky-500">{stats.inProgress || 0}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Work underway</p>
               </div>
               
               {/* Completed Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#252B2F' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Completed</h3>
                 <p className="text-[28px] leading-none font-bold text-emerald-500">{stats.completed}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Successfully finished</p>
               </div>
               
               {/* Overdue Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#252B2F' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Overdue</h3>
                 <p className="text-[28px] leading-none font-bold text-red-500">{stats.overdue || 0}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Past deadline</p>
               </div>
+            </>
+          ) : (
+            <>
+              {['Total Tasks', 'Pending', 'In Progress', 'Completed', 'Overdue'].map(label => (
+                <div key={label} className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10" style={{ backgroundColor: '#2D3439' }}>
+                  <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">{label}</h3>
+                  <p className="text-[28px] leading-none font-bold text-white">—</p>
+                </div>
+              ))}
             </>
           )}
         </div>
@@ -1581,20 +1653,37 @@ export default function Dashboard({ manageTasks = false }) {
           </div>
 
           {/* Weekly Task Activity Chart */}
-          <div className="lg:col-span-8 min-w-0 bg-slate-900 border border-slate-700/50 rounded-2xl p-4 sm:p-5 shadow-lg">
-          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-emerald-400" /> {chartTitle}
+          <div className="lg:col-span-8 min-w-0 bg-slate-900 border border-slate-700/50 rounded-2xl px-4 pt-3.5 pb-4 sm:px-5 sm:pt-4 sm:pb-5 shadow-lg">
+          <h2 className="text-base font-semibold text-white mb-4">
+            {chartTitle}
           </h2>
           {loadingWeekly ? (
-            <div className="h-44 sm:h-48 flex items-center justify-center bg-transparent rounded-xl border border-slate-800 animate-pulse-subtle shimmer-wrapper">
-              <div className="text-slate-500 text-sm font-medium">Loading activity chart...</div>
+            <div className="h-[250px] flex flex-col rounded-xl border border-slate-800 px-4 pt-3 pb-3" aria-label="Loading activity chart">
+              <svg className="w-full min-h-0 flex-1" viewBox="0 0 700 140" preserveAspectRatio="none" aria-hidden="true">
+                {[18, 44, 70, 96, 122].map(y => (
+                  <line key={y} x1="0" y1={y} x2="700" y2={y} stroke="#475569" strokeOpacity="0.35" strokeDasharray="3 5" />
+                ))}
+                <path
+                  d="M0 70 C50 68 75 59 120 62 S190 75 240 69 S310 58 360 62 S430 73 480 68 S550 59 600 63 S660 70 700 65"
+                  fill="none"
+                  stroke="#64748b"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="animate-pulse"
+                />
+              </svg>
+              <div className="flex justify-between gap-3 px-1 pt-2" aria-hidden="true">
+                {Array.from({ length: 7 }, (_, index) => (
+                  <span key={index} className="h-2 w-5 rounded-sm bg-slate-700/60 animate-pulse" />
+                ))}
+              </div>
             </div>
           ) : chartError ? (
-            <div className="h-44 sm:h-48 flex items-center justify-center bg-red-500/5 border border-red-500/20 text-red-400 rounded-xl">
+            <div className="h-[250px] flex items-center justify-center bg-red-500/5 border border-red-500/20 text-red-400 rounded-xl">
               <p>{chartError}</p>
             </div>
           ) : weeklyActivity.every(d => d.count === 0) ? (
-            <div className="h-44 sm:h-48 flex flex-col items-center justify-center bg-transparent rounded-xl border border-slate-800 text-slate-500 text-center px-4">
+            <div className="h-[250px] flex flex-col items-center justify-center bg-transparent rounded-xl border border-slate-800 text-slate-500 text-center px-4">
               <Calendar className="w-8 h-8 mb-2 opacity-30" />
               {isPendingApproval ? (
                 <>
@@ -1606,7 +1695,7 @@ export default function Dashboard({ manageTasks = false }) {
               )}
             </div>
           ) : (
-            <div className="h-44 sm:h-48 w-full min-w-0 relative overflow-hidden" style={{ top: '25px' }}>
+            <div className="h-[250px] w-full min-w-0 relative overflow-hidden" style={{ top: '25px' }}>
               <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={300}>
                 <AreaChart data={weeklyActivity} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
@@ -1657,10 +1746,10 @@ export default function Dashboard({ manageTasks = false }) {
         <button
           type="button"
           onClick={() => navigate('/tasks')}
-          className="group mt-6 w-full rounded-2xl bg-[#1e2225] p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-all duration-300 hover:scale-[1.01] hover:bg-[#1e2225] focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+          className="group mt-6 w-full rounded-2xl border border-slate-700/50 bg-slate-800/50 p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-all duration-300 hover:scale-[1.01] hover:bg-slate-800/50 focus-visible:ring-2 focus-visible:ring-emerald-500/50"
         >
           <span className="flex items-center gap-4">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/50 bg-slate-800/50 text-slate-400">
               <ListTodo className="h-5 w-5" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
@@ -1945,7 +2034,7 @@ export default function Dashboard({ manageTasks = false }) {
 
           {/* Task List Section */}
           <div className="w-full">
-            <div className="bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 min-h-[400px]">
+            <div className="bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 min-h-[400px]" style={!isTasksPage ? { backgroundColor: '#141E37' } : undefined}>
               <div className="flex flex-col gap-4 mb-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-center gap-2">
@@ -1980,13 +2069,13 @@ export default function Dashboard({ manageTasks = false }) {
                         )}
                       >
                         {f}
-                        {f === 'Overdue' && stats.overdue > 0 && (
+                        {f === 'Overdue' && (stats?.overdue || 0) > 0 && (
                           <span className={clsx(
                             "w-2 h-2 rounded-full",
                             filter === 'Overdue' ? "bg-white" : "bg-red-500 animate-pulse"
                           )} />
                         )}
-                        {f === 'Overdue' && stats.overdue > 0 && (
+                        {f === 'Overdue' && (stats?.overdue || 0) > 0 && (
                           <span className="text-[10px] opacity-80 bg-black/20 px-1 rounded-sm">
                             {stats.overdue}
                           </span>
@@ -2429,7 +2518,7 @@ export default function Dashboard({ manageTasks = false }) {
         <div
           className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setTaskPendingDelete(null);
+            if (event.target === event.currentTarget && !deleteTaskLocks.current.has(taskPendingDelete._id)) setTaskPendingDelete(null);
           }}
         >
           <div
@@ -2455,6 +2544,7 @@ export default function Dashboard({ manageTasks = false }) {
                 type="button"
                 autoFocus
                 onClick={() => setTaskPendingDelete(null)}
+                disabled={deletingTaskIds.has(taskPendingDelete._id)}
                 className="min-h-10 rounded-lg bg-slate-800 px-4 text-sm font-semibold text-slate-300 transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
               >
                 Cancel
@@ -2462,13 +2552,17 @@ export default function Dashboard({ manageTasks = false }) {
               <button
                 type="button"
                 onClick={() => {
-                  const taskId = taskPendingDelete._id;
-                  setTaskPendingDelete(null);
-                  handleDeleteTask(taskId);
+                  handleDeleteTask(taskPendingDelete._id);
                 }}
-                className="min-h-10 rounded-lg bg-[#DC2626] px-4 text-sm font-semibold text-white transition-colors hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                disabled={deletingTaskIds.has(taskPendingDelete._id)}
+                className="flex min-h-10 w-32 items-center justify-center gap-2 rounded-lg bg-[#DC2626] px-4 text-sm font-semibold text-white transition-colors hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-70"
               >
-                Delete task
+                {deletingTaskIds.has(taskPendingDelete._id) ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : 'Delete task'}
               </button>
             </div>
           </div>
@@ -2657,7 +2751,7 @@ export default function Dashboard({ manageTasks = false }) {
                   placeholder="Type your message..."
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
-                  className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 outline-non transition-colors"
+                  className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 placeholder:text-xs outline-non transition-colors"
                 />
                 <button 
                   type="submit"

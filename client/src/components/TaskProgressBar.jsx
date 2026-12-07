@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, Timer } from 'lucide-react';
 // Uses the dashboard's existing GET /api/tasks stats so the summary stays in
 // sync with the task list and existing refresh flow.
 const TaskProgressBar = ({ stats, loading }) => {
+  const hasStats = Boolean(stats);
   const total = Number.isFinite(stats?.total) ? stats.total : 0;
   const completed = Number.isFinite(stats?.completed) ? stats.completed : 0;
   const inProgress = Number.isFinite(stats?.inProgress) ? stats.inProgress : 0;
@@ -30,15 +31,15 @@ const TaskProgressBar = ({ stats, loading }) => {
 
   return (
     <section className="h-full bg-slate-900 border border-slate-700/50 rounded-2xl p-3.5 sm:p-4 shadow-lg">
-      <h2 className="text-sm font-bold text-white tracking-tight mb-2.5">Overall Progress</h2>
+      <h2 className="text-base font-semibold text-white mb-2.5">Overall Progress</h2>
       <div className="flex flex-col items-center gap-3">
         <div
           className="relative w-[112px] h-[112px] shrink-0"
           role="img"
-          aria-label={`${completionPercentage}% completed`}
+          aria-label={loading ? 'Loading progress' : hasStats ? `${completionPercentage}% completed` : 'Progress unavailable'}
         >
           <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90" aria-hidden="true">
-            <circle cx="50" cy="50" r={radius} fill="none" stroke="currentColor" strokeWidth="9" className="text-slate-800" />
+            <circle cx="50" cy="50" r={radius} fill="none" stroke="currentColor" strokeWidth="9" className={`text-slate-800${loading ? ' animate-pulse' : ''}`} />
             {!loading && segments.map(({ label, stroke, length, offset: segmentOffset }) => length > 0 && (
               <circle
                 key={label}
@@ -46,13 +47,14 @@ const TaskProgressBar = ({ stats, loading }) => {
                 pathLength={ringLength}
                 strokeDasharray={`${Math.min(ringLength, length + (length < ringLength ? segmentOverlap : 0))} ${Math.max(0, ringLength - length - (length < ringLength ? segmentOverlap : 0))}`}
                 strokeDashoffset={-segmentOffset}
-                className="transition-all duration-700 ease-out"
               />
             ))}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             {loading ? (
               <span className="w-12 h-6 rounded bg-slate-700/70 animate-pulse" />
+            ) : !hasStats ? (
+              <span className="text-xl font-semibold tracking-tight leading-none text-slate-400">—</span>
             ) : (
               <>
                 <span className="text-xl font-semibold tracking-tight leading-none text-white tabular-nums">{completionPercentage}%</span>
@@ -71,7 +73,13 @@ const TaskProgressBar = ({ stats, loading }) => {
                   <Icon className={`w-3 h-3 ${color}`} aria-hidden="true" />
                 </span>
                 <span className="flex-1 text-xs font-medium text-slate-300">{label}</span>
-                <span className="w-8 text-right text-xs font-semibold text-slate-400 tabular-nums">{loading ? '—' : count}</span>
+                {loading ? (
+                  <span className="h-3 w-8 rounded bg-slate-700/70 animate-pulse" aria-hidden="true" />
+                ) : !hasStats ? (
+                  <span className="w-8 text-right text-xs font-semibold text-slate-500">—</span>
+                ) : (
+                  <span className="w-8 text-right text-xs font-semibold text-slate-400 tabular-nums">{count}</span>
+                )}
               </div>
             ))}
           </div>

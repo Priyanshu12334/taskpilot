@@ -198,7 +198,7 @@ function SettingsSkeleton() {
   );
 }
 
-export default function PageLoadingSkeleton({ pathname }) {
+export default function PageLoadingSkeleton({ pathname, showSidebar = true }) {
   const { user } = useAuth();
   const sidebarCollapsed = typeof window !== 'undefined'
     && window.localStorage.getItem('taskpilot.sidebar.collapsed') === 'true';
@@ -249,10 +249,8 @@ export default function PageLoadingSkeleton({ pathname }) {
             ? 'min-h-screen flex-1 overflow-y-auto pt-40 p-5 sm:pt-10 sm:p-14'
             : 'min-h-screen flex-1 overflow-y-auto pt-20 p-5 sm:pt-10 sm:p-14';
 
-  return (
-    <div role="status" aria-label="Loading page" aria-busy="true" className="flex min-h-screen overflow-hidden bg-slate-900 text-white">
-      <SidebarSkeleton collapsed={sidebarCollapsed} />
-      <main className={mainClassName}>
+  const mainContent = (
+    <main className={mainClassName} style={!showSidebar ? { marginLeft: 'var(--taskpilot-sidebar-w, 0px)' } : undefined}>
         <HeaderSkeleton />
         {page === 'dashboard' && <TasksSkeleton isDashboard />}
         {page === 'tasks' && <TasksSkeleton />}
@@ -261,7 +259,13 @@ export default function PageLoadingSkeleton({ pathname }) {
         {page === 'chat' && <ChatSkeleton />}
         {page === 'contact' && <ContactSkeleton isAdmin={user?.role?.toLowerCase() === 'admin'} />}
         {page === 'settings' && <SettingsSkeleton />}
-      </main>
+    </main>
+  );
+
+  return (
+    <div role="status" aria-label="Loading page" aria-busy="true" className="flex min-h-screen overflow-hidden bg-slate-900 text-white">
+      {showSidebar && <SidebarSkeleton collapsed={sidebarCollapsed} />}
+      {mainContent}
     </div>
   );
 }

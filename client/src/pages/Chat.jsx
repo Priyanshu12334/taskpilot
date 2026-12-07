@@ -5,7 +5,6 @@ import { MessageSquare, Send, Loader2, Trash2 } from 'lucide-react';
 import { socket } from '../socket';
 import api from '../services/api';
 import clsx from 'clsx';
-import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
 import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
@@ -19,18 +18,42 @@ let cachedMessages = null;
 let cachedMessagesAt = 0;
 const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
 
-const ChatMessageSkeleton = ({ isSelf }) => (
-  <div className={clsx("flex flex-col max-w-[75%] animate-pulse-subtle", isSelf ? "ml-auto items-end" : "mr-auto items-start")}>
-    {!isSelf && <div className="h-3 w-16 bg-slate-800 rounded mb-1.5 px-1"></div>}
-    <div className={clsx(
-      "relative rounded-2xl px-3 py-2 text-sm shadow-sm min-w-[120px] max-w-[280px] sm:max-w-[400px]",
-      isSelf ? "bg-green-800/40 text-white rounded-br-none" : "bg-violet-900/40 text-slate-100 border border-slate-700/50 rounded-tl-none"
-    )}>
-      <div className="space-y-2">
-        <div className="h-3.5 bg-slate-700/60 rounded w-5/6"></div>
-        <div className="h-3.5 bg-slate-700/60 rounded w-2/3"></div>
+const ChatMessageSkeleton = ({ isSelf, width, lineWidths }) => (
+  <div className={clsx(
+    'flex max-w-[80%] sm:max-w-[75%] items-end gap-2 animate-pulse',
+    isSelf ? 'ml-auto flex-row-reverse' : 'mr-auto'
+  )}>
+    {!isSelf && <div className="h-6 w-6 shrink-0 rounded-full bg-slate-700/50 sm:h-5 sm:w-5" aria-hidden="true" />}
+    <div className="flex min-w-0 flex-col">
+      {!isSelf && <div className="mb-0.5 hidden h-2.5 w-12 rounded bg-slate-700/50 sm:block" aria-hidden="true" />}
+      <div className={clsx(
+        'relative w-fit max-w-full rounded-lg px-2.5 py-1.5 sm:rounded-2xl sm:px-3 break-words shadow-sm',
+        width,
+        isSelf
+          ? 'bg-orange-700/40 text-white rounded-br-sm sm:rounded-br-none'
+          : 'bg-slate-700/50 text-slate-100 border border-slate-700/50 rounded-bl-sm sm:rounded-bl-none'
+      )}>
+        <div className={clsx('mb-1 h-2.5 w-12 rounded sm:hidden', isSelf ? 'bg-orange-200/30' : 'bg-slate-700/50')} aria-hidden="true" />
+        <div className="flex items-end gap-1">
+          <div className={clsx('space-y-0', isSelf && 'pr-6')}>
+            {lineWidths.map((lineWidth, index) => (
+              <div
+                key={index}
+                className={clsx('h-4 rounded', isSelf ? 'bg-orange-200/30' : 'bg-slate-500/50', lineWidth)}
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+          <span className={clsx(
+            'mb-0.5 block h-2.5 w-7 shrink-0 rounded sm:hidden',
+            isSelf ? 'bg-orange-100/30' : 'bg-slate-500/50'
+          )} aria-hidden="true" />
+        </div>
+        <span className={clsx(
+          'ml-auto mt-1 hidden h-2.5 w-7 rounded sm:block',
+          isSelf ? 'bg-orange-100/30' : 'bg-slate-500/50'
+        )} aria-hidden="true" />
       </div>
-      <div className="h-2.5 w-8 bg-slate-700/60 rounded mt-2.5 self-end ml-auto"></div>
     </div>
   </div>
 );
@@ -51,7 +74,9 @@ export default function Chat() {
     cachedForUserKey = chatCacheUserKey;
   }
 
-  const messagesEndRef = useRef(null);
+  const messageListRef = useRef(null);
+  const deleteMessageTimerRef = useRef(null);
+  const [longPressedMessageId, setLongPressedMessageId] = useState(null);
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
@@ -148,14 +173,18 @@ export default function Chat() {
       socket.off('userTyping');
       socket.off('userStopTyping');
       socket.off('chatAccessRevoked', handleChatAccessRevoked);
-      socket.disconnect();
     };
   }, []);
 
   // Auto scroll to bottom when new messages arrive
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const messageList = messageListRef.current;
+    if (messageList) messageList.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
   }, [messages, typingUser]);
+
+  useEffect(() => () => {
+    if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
+  }, []);
 
   const handleInputChange = (e) => {
     setInputMessage(e.target.value);
@@ -224,8 +253,6 @@ export default function Chat() {
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
-      <Sidebar />
-
       <LogoutOverlay show={isLoggingOut} error={logoutError} />
       <ConfirmLogoutModal
         open={showLogoutConfirm}
@@ -234,27 +261,27 @@ export default function Chat() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pt-16 sm:pt-0 p-3 sm:p-10 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
-        <header className="p-3 sm:p-2 flex items-center justify-between shrink-0 border-b border-slate-800/50 bg-slate-800/20 backdrop-blur-sm">
+      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pt-16 sm:pt-8 p-3 sm:p-10 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+        <header className="w-full p-3 sm:p-2 flex items-center justify-between shrink-0 border-b border-slate-700/50 bg-transparent">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold mb-0.5 sm:mb-1 text-white">
               Team Chat
             </h2>
-            <p className="text-slate-400 text-xs sm:text-sm font-medium">Here discuss your problems with the team.</p>
+            <p className="text-slate-400 text-xs sm:text-sm font-medium">Discuss tasks and share updates with your team.</p>
           </div>
         </header>
 
         {/* Chat Area */}
-        <div className={clsx('flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 no-scrollbar min-h-0', !loadingMessages && contentFadeClass)}>
+        <div ref={messageListRef} className={clsx('flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain p-3 sm:p-6 gap-2 sm:gap-3 no-scrollbar', !loadingMessages && contentFadeClass)}>
           {loadingMessages ? (
-            <div className="space-y-4">
-              <ChatMessageSkeleton isSelf={false} />
-              <ChatMessageSkeleton isSelf={true} />
-              <ChatMessageSkeleton isSelf={false} />
-              <ChatMessageSkeleton isSelf={true} />
-              <ChatMessageSkeleton isSelf={false} />
-              <ChatMessageSkeleton isSelf={true} />
-            </div>
+            <>
+              <ChatMessageSkeleton isSelf={false} width="w-44" lineWidths={['w-32']} />
+              <ChatMessageSkeleton isSelf={true} width="w-40" lineWidths={['w-28']} />
+              <ChatMessageSkeleton isSelf={false} width="w-52" lineWidths={['w-40', 'w-24']} />
+              <ChatMessageSkeleton isSelf={true} width="w-48" lineWidths={['w-36', 'w-20']} />
+              <ChatMessageSkeleton isSelf={false} width="w-40" lineWidths={['w-28']} />
+              <ChatMessageSkeleton isSelf={true} width="w-56" lineWidths={['w-44', 'w-32']} />
+            </>
           ) : messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-slate-600 border-2 border-dashed border-slate-800 rounded-2xl">
               <MessageSquare className="w-12 h-12 mb-4 opacity-50" />
@@ -263,6 +290,7 @@ export default function Chat() {
           ) : (
             messages.map((msg, idx) => {
               const isSelf = msg.user === user?._id;
+              const startsGroup = idx === 0 || messages[idx - 1].user !== msg.user;
               const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {
                 hour: '2-digit', minute: '2-digit'
               });
@@ -271,42 +299,81 @@ export default function Chat() {
                 <div
                   key={idx}
                   className={clsx(
-                    'flex max-w-[88%] sm:max-w-[75%] items-end gap-2 group',
-                    isSelf ? 'ml-auto flex-row-reverse' : 'mr-auto'
+                    'flex max-w-[80%] sm:max-w-[75%] items-end gap-2 group',
+                    isSelf ? 'ml-auto flex-row-reverse' : 'mr-auto',
+                    !startsGroup && 'max-[639px]:-mt-1'
                   )}
                 >
-                  {!isSelf && (
-                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" />
-                  )}
+                  {!isSelf && (startsGroup ? (
+                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" className="h-6 w-6 sm:h-5 sm:w-5" />
+                  ) : (
+                    <>
+                      <span className="h-6 w-6 shrink-0 sm:hidden" aria-hidden="true" />
+                      <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" className="hidden h-6 w-6 sm:block sm:h-5 sm:w-5" />
+                    </>
+                  ))}
 
                   <div className="flex min-w-0 flex-col">
                     {!isSelf && (
-                      <span className="mb-0.5 px-1 text-[11px] font-semibold leading-tight text-slate-200">
+                      <span className="mb-0.5 hidden px-1 text-[11px] font-semibold leading-tight text-slate-200 sm:block">
                         {msg.name}
                       </span>
                     )}
-
                     <div className={clsx(
-                      'relative group/bubble w-fit max-w-full rounded-2xl px-3 py-1.5 text-sm break-words shadow-sm',
+                      'relative group/bubble w-fit max-w-full rounded-lg px-2.5 py-1.5 sm:rounded-2xl sm:px-3 break-words shadow-sm',
                       isSelf
-                        ? 'bg-green-700 text-white rounded-br-none'
-                        : 'bg-blue-900 text-slate-100 border border-slate-700/50 rounded-bl-none'
-                    )}>
-                      <p className={clsx('whitespace-pre-wrap leading-snug', isSelf && 'pr-6')}>
+                        ? 'bg-orange-700 text-white rounded-br-sm sm:rounded-br-none'
+                        : 'bg-slate-800 text-slate-100 border border-slate-700/50 rounded-bl-sm sm:rounded-bl-none'
+                    )}
+                      onTouchStart={isSelf ? () => {
+                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
+                        deleteMessageTimerRef.current = setTimeout(() => setLongPressedMessageId(msg._id), 500);
+                      } : undefined}
+                      onTouchEnd={isSelf ? () => {
+                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
+                      } : undefined}
+                      onTouchMove={isSelf ? () => {
+                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
+                      } : undefined}
+                      onContextMenu={isSelf ? event => {
+                        event.preventDefault();
+                        setLongPressedMessageId(msg._id);
+                      } : undefined}
+                    >
+                      {startsGroup && (
+                        <span className={clsx(
+                          'mb-0.5 block text-[10px] font-semibold leading-tight sm:hidden',
+                          isSelf ? 'text-orange-200' : 'text-sky-300'
+                        )}>
+                          {msg.name}
+                        </span>
+                      )}
+                      <p className={clsx('whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug', isSelf && 'pr-6')}>
                         {msg.text}
+                        <span className={clsx(
+                          'ml-1 inline-block whitespace-nowrap align-bottom text-[10px] leading-none sm:hidden',
+                          isSelf ? 'text-orange-100' : 'text-slate-400'
+                        )}>
+                          {timeStr}
+                        </span>
                       </p>
-
                       <span className={clsx(
-                        'mt-1 block text-right text-[10px] leading-none',
-                        isSelf ? 'text-slate-200' : 'text-slate-400'
+                        'mt-0.5 hidden text-right text-[10px] leading-none sm:mt-1 sm:block',
+                        isSelf ? 'text-orange-100' : 'text-slate-400'
                       )}>
                         {timeStr}
                       </span>
 
                       {isSelf && (
                         <button
-                          onClick={() => socket.emit('deleteMessage', { messageId: msg._id })}
-                          className="absolute top-1.5 right-1 p-1 text-white/50 hover:text-red-400 hover:bg-black/20 rounded-full opacity-100 sm:opacity-0 sm:group-hover/bubble:opacity-100 transition-all duration-150"
+                          onClick={() => {
+                            socket.emit('deleteMessage', { messageId: msg._id });
+                            setLongPressedMessageId(null);
+                          }}
+                          className={clsx(
+                            'absolute top-1 right-1 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 sm:top-1.5 sm:group-hover/bubble:pointer-events-auto sm:group-hover/bubble:opacity-100',
+                            longPressedMessageId === msg._id && 'pointer-events-auto opacity-100'
+                          )}
                           title="Delete message"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -318,7 +385,6 @@ export default function Chat() {
               );
             })
           )}
-          <div ref={messagesEndRef} />
         </div>
 
         {/* Typing Indicator */}
@@ -329,19 +395,19 @@ export default function Chat() {
         )}
 
         {/* Message Input Box */}
-        <div className="p-3 sm:p-0 shrink-0 border-t sm:border-t-0 border-slate-800/50 bg-slate-900/40 sm:bg-transparent backdrop-blur-sm">
-          <form onSubmit={handleSendMessage} className="flex items-center gap-2 sm:gap-3">
+        <div className="w-full p-3 sm:p-0 shrink-0 border-t sm:border-t-0 border-slate-800/50 bg-transparent">
+          <form onSubmit={handleSendMessage} className="w-full flex items-center gap-2 sm:gap-3">
             <input
               type="text"
               value={inputMessage}
               onChange={handleInputChange}
               placeholder="Type your message..."
-              className="flex-1 bg-slate-700 border border-slate-800 rounded-3xl px-4 py-2.5 sm:py-3 text-sm font-medium text-slate-200 outline-none transition-all"
+              className="w-full flex-1 bg-transparent border border-slate-800 rounded-3xl px-4 py-2.5 sm:py-3 text-base font-medium text-slate-200 placeholder:text-xs outline-none transition-all"
             />
             <button
               type="submit"
               disabled={!inputMessage.trim()}
-              className="bg-green-700 hover:bg-green-600 text-white p-2.5 sm:p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center shadow-lg shrink-0"
+              className="bg-orange-700 hover:bg-orange-600 text-white p-2.5 sm:p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center shadow-lg shrink-0"
             >
               <Send className="w-4 h-4 sm:w-5 sm:h-4" />
             </button>

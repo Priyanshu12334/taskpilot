@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLoader from './components/AppLoader';
 import PageLoadingSkeleton from './components/PageLoadingSkeleton';
+import AuthenticatedLayout from './components/AuthenticatedLayout';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -40,7 +41,7 @@ const PrivateRoute = ({ children }) => {
   if (user.status === 'blocked') return <Navigate to="/blocked" replace />;
   
   // Safe role check to prevent component crashes on initial render
-  if (!user.role) return <PageLoadingSkeleton pathname={location.pathname} />;
+  if (!user.role) return <PageLoadingSkeleton pathname={location.pathname} showSidebar={false} />;
   
   return children;
 };
@@ -49,7 +50,7 @@ const PrivateRoute = ({ children }) => {
 const AdminRoute = ({ children }) => {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (!user.role) return <PageLoadingSkeleton pathname="/admin/users" />;
+  if (!user.role) return <PageLoadingSkeleton pathname="/admin/users" showSidebar={false} />;
   if (user.role?.toLowerCase() === 'admin') return children;
   return <Navigate to="/dashboard" replace />;
 };
@@ -58,7 +59,7 @@ const TeamRoute = ({ children }) => {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
   if (user.status?.toLowerCase() === 'blocked') return <Navigate to="/blocked" replace />;
-  if (!user.role) return <PageLoadingSkeleton pathname="/team" />;
+  if (!user.role) return <PageLoadingSkeleton pathname="/team" showSidebar={false} />;
 
   const role = user.role?.toLowerCase();
   if (role === 'admin') return <Navigate to="/admin/users" replace />;
@@ -73,7 +74,7 @@ const TeamRoute = ({ children }) => {
 const ChatRoute = ({ children }) => {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (!user.role) return <PageLoadingSkeleton pathname="/chat" />;
+  if (!user.role) return <PageLoadingSkeleton pathname="/chat" showSidebar={false} />;
   if (!hasTeamChatAccess(user) && isApprovalPending(user)) {
     return <Navigate to="/dashboard" replace state={{ toastMessage: 'Available after admin approval' }} />;
   }
@@ -115,17 +116,17 @@ function App() {
             <Route path="/pending" element={<Navigate to="/dashboard" replace />} />
             <Route path="/rejected" element={<Navigate to="/dashboard" replace />} />
 
-            <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-            <Route path="/tasks" element={<PrivateRoute><TasksRoute /></PrivateRoute>} />
-            <Route path="/admin/tasks" element={<AdminRoute><ManageTasks manageTasks /></AdminRoute>} />
-            <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
-            <Route path="/chat" element={<ChatRoute><Chat /></ChatRoute>} />
-            <Route path="/contact" element={<PrivateRoute><ContactUs /></PrivateRoute>} />
-            <Route path="/admin/support" element={<AdminRoute><SupportInbox /></AdminRoute>} />
-            <Route path="/team" element={<TeamRoute><Team /></TeamRoute>} />
-
-            {/* Admin-only route */}
-            <Route path="/admin/users" element={<AdminRoute><AdminUsers /></AdminRoute>} />
+            <Route element={<AuthenticatedLayout />}>
+              <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+              <Route path="/tasks" element={<PrivateRoute><TasksRoute /></PrivateRoute>} />
+              <Route path="/admin/tasks" element={<AdminRoute><ManageTasks manageTasks /></AdminRoute>} />
+              <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
+              <Route path="/chat" element={<ChatRoute><Chat /></ChatRoute>} />
+              <Route path="/contact" element={<PrivateRoute><ContactUs /></PrivateRoute>} />
+              <Route path="/admin/support" element={<AdminRoute><SupportInbox /></AdminRoute>} />
+              <Route path="/team" element={<TeamRoute><Team /></TeamRoute>} />
+              <Route path="/admin/users" element={<AdminRoute><AdminUsers /></AdminRoute>} />
+            </Route>
 
             <Route path="/blocked" element={user?.status === 'blocked' ? <AccountBlocked /> : <Navigate to="/" replace />} />
 

@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, ArrowLeft, MessageSquare, Lock } from 'lucide-react';
-import Sidebar from '../components/Sidebar';
 
 export default function AccessRestricted() {
   const navigate = useNavigate();
@@ -11,8 +10,6 @@ export default function AccessRestricted() {
       {/* Background Decorative Blur */}
       <div className="absolute top-[-10%] right-[-10%] w-[40%] h-[40%] bg-emerald-500/10 blur-[150px] pointer-events-none" />
       <div className="absolute bottom-[-10%] left-[-10%] w-[40%] h-[40%] bg-blue-500/10 blur-[150px] pointer-events-none" />
-
-      <Sidebar />
 
       <main className="flex-1 flex items-center justify-center p-6 relative z-10 min-h-screen sm:h-full no-scrollbar">
         <div className="max-w-md w-full text-center space-y-8 animate-[slideIn_0.4s_ease-out]">

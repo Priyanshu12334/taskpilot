@@ -4,7 +4,6 @@ import { useAuth } from '../context/AuthContext';
 import { Loader2, Save, User, Lock, Eye, EyeOff, LogOut } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
-import Sidebar from '../components/Sidebar';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
 import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
@@ -171,8 +170,6 @@ export default function Settings() {
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
-
-      <Sidebar />
 
       {photoToast && (
         <div

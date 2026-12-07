@@ -284,7 +284,7 @@ function PendingUserTutorial() {
             <h3 className="text-xl sm:text-xl font-extrabold text-white mb-2">
               Step {step.step} — {step.title}
             </h3>
-            <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-2xl font-medium">
+            <p className="text-slate-500 text-[11px] sm:text-xs leading-relaxed max-w-3xl font-medium">
               {step.step === 1 ? step.description : `"${step.description}"`}
             </p>
           </div>

@@ -131,6 +131,7 @@ export default function Chat() {
 
     socket.on('receiveMessage', (messageData) => {
       setMessages((prev) => {
+        if (prev.some(m => m._id === messageData._id)) return prev;
         const next = [...prev, messageData];
         cachedMessages = next;
         cachedMessagesAt = Date.now();
@@ -148,6 +149,7 @@ export default function Chat() {
     });
 
     socket.on('userTyping', (name) => {
+      if (name === user?.name) return;
       setTypingUser(name);
     });
 
@@ -247,7 +249,7 @@ export default function Chat() {
   };
 
   return (
-    <div className="h-screen h-[100dvh] bg-slate-900 text-white flex flex-col sm:flex-row overflow-hidden relative overflow-x-hidden">
+    <div className="h-dvh bg-slate-900 text-white flex flex-col min-h-0 relative overflow-x-hidden sm:flex-row sm:h-screen sm:overflow-hidden">
       
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
@@ -261,13 +263,13 @@ export default function Chat() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden pt-16 sm:pt-8 p-3 sm:p-10 relative z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+      <main className="flex-1 min-h-0 flex flex-col pt-16 pb-0 sm:pt-8 sm:p-10 relative z-10 sm:[margin-left:var(--taskpilot-sidebar-w,0px)]">
         <header className="w-full p-3 sm:p-2 flex items-center justify-between shrink-0 border-b border-slate-700/50 bg-transparent">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold mb-0.5 sm:mb-1 text-white">
               Team Chat
             </h2>
-            <p className="text-slate-400 text-xs sm:text-sm font-medium">Discuss tasks and share updates with your team.</p>
+            <p className="text-slate-400 text-xs sm:text-sm font-medium pb-3">Discuss tasks and share updates with your team.</p>
           </div>
         </header>
 
@@ -371,7 +373,7 @@ export default function Chat() {
                             setLongPressedMessageId(null);
                           }}
                           className={clsx(
-                            'absolute top-1 right-1 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 sm:top-1.5 sm:group-hover/bubble:pointer-events-auto sm:group-hover/bubble:opacity-100',
+                            'absolute top-1 right-1 z-20 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 sm:top-1.5 sm:group-hover/bubble:pointer-events-auto sm:group-hover/bubble:opacity-100',
                             longPressedMessageId === msg._id && 'pointer-events-auto opacity-100'
                           )}
                           title="Delete message"
@@ -395,19 +397,19 @@ export default function Chat() {
         )}
 
         {/* Message Input Box */}
-        <div className="w-full p-3 sm:p-0 shrink-0 border-t sm:border-t-0 border-slate-800/50 bg-transparent">
+         <div className="w-full shrink-0 flex items-center gap-2 border-t border-slate-800 bg-slate-900/80 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-0 sm:border-t-0 sm:border-slate-800/50 sm:bg-transparent">
           <form onSubmit={handleSendMessage} className="w-full flex items-center gap-2 sm:gap-3">
             <input
               type="text"
               value={inputMessage}
               onChange={handleInputChange}
               placeholder="Type your message..."
-              className="w-full flex-1 bg-transparent border border-slate-800 rounded-3xl px-4 py-2.5 sm:py-3 text-base font-medium text-slate-200 placeholder:text-xs outline-none transition-all"
+               className="flex-1 h-11 rounded-xl bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none transition-all sm:bg-transparent sm:border sm:border-slate-800 sm:rounded-3xl sm:py-3 sm:placeholder:text-xs sm:font-medium sm:text-slate-200"
             />
             <button
               type="submit"
               disabled={!inputMessage.trim()}
-              className="bg-orange-700 hover:bg-orange-600 text-white p-2.5 sm:p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center shadow-lg shrink-0"
+               className="h-11 w-11 shrink-0 rounded-xl bg-orange-700 hover:bg-orange-600 text-white flex items-center justify-center p-2.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg transition-all sm:p-3"
             >
               <Send className="w-4 h-4 sm:w-5 sm:h-4" />
             </button>

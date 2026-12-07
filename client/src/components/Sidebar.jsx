@@ -39,7 +39,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
         collapsed ? "opacity-0" : "opacity-100"
       )}>{label}</span>
       {badgeCount > 0 && (
-        <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-400 text-center text-[11px] font-bold leading-none text-slate-900">
+        <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 text-center text-[10px] font-bold leading-none text-slate-900">
           {badgeCount > 99 ? '99+' : badgeCount}
         </span>
       )}

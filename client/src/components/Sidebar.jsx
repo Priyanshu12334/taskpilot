@@ -378,7 +378,7 @@ export default function Sidebar() {
 
       {/* Mobile Sidebar */}
       <div className={clsx(
-        'sm:hidden fixed inset-y-0 right-0 left-auto z-[70] h-dvh w-[min(20rem,80vw)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-l-2xl border-r border-slate-800 bg-slate-900 p-5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+        'sm:hidden fixed inset-y-0 right-0 left-auto z-[70] h-dvh w-[min(20rem,80vw)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto no-scrollbar rounded-l-2xl border-r border-slate-800 bg-slate-900 p-5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
         open ? 'translate-x-0' : 'translate-x-full pointer-events-none'
       )}>
         <div

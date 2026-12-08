@@ -23,7 +23,7 @@ const ChatMessageSkeleton = ({ isSelf, width, lineWidths }) => (
     'flex max-w-[80%] sm:max-w-[75%] items-end gap-2 animate-pulse',
     isSelf ? 'ml-auto flex-row-reverse' : 'mr-auto'
   )}>
-    {!isSelf && <div className="h-6 w-6 shrink-0 rounded-full bg-slate-700/50 sm:h-5 sm:w-5" aria-hidden="true" />}
+    {!isSelf && <div className="h-7 w-7 shrink-0 rounded-full bg-slate-700/50" aria-hidden="true" />}
     <div className="flex min-w-0 flex-col">
       {!isSelf && <div className="mb-0.5 hidden h-2.5 w-12 rounded bg-slate-700/50 sm:block" aria-hidden="true" />}
       <div className={clsx(
@@ -85,6 +85,7 @@ export default function Chat() {
   const [loadingMessages, setLoadingMessages] = useState(!cachedMessages);
   const [inputMessage, setInputMessage] = useState('');
   const [typingUser, setTypingUser] = useState(null);
+  const [chatNotice, setChatNotice] = useState('');
   const typingTimeoutRef = useRef(null);
 
   // Socket Connection & Listeners
@@ -121,7 +122,7 @@ export default function Chat() {
         setLoadingMessages(false);
       }
     };
-    if (!cachedMessages || Date.now() - cachedMessagesAt >= CACHE_STALE_TIME_MS) {
+    if (user?.isDemo === true || user?.email?.endsWith('@demo.com') || !cachedMessages || Date.now() - cachedMessagesAt >= CACHE_STALE_TIME_MS) {
       fetchMessages();
     } else {
       setLoadingMessages(false);
@@ -147,6 +148,11 @@ export default function Chat() {
         return next;
       });
     });
+
+    const handleDemoMessageLimitReached = ({ message } = {}) => {
+      setChatNotice(message || 'The demo chat has reached its visitor message limit.');
+    };
+    socket.on('demoMessageLimitReached', handleDemoMessageLimitReached);
 
     socket.on('userTyping', (name) => {
       if (name === user?.name) return;
@@ -174,6 +180,7 @@ export default function Chat() {
       socket.off('messageDeleted');
       socket.off('userTyping');
       socket.off('userStopTyping');
+      socket.off('demoMessageLimitReached', handleDemoMessageLimitReached);
       socket.off('chatAccessRevoked', handleChatAccessRevoked);
     };
   }, []);
@@ -235,6 +242,7 @@ export default function Chat() {
 
     socket.emit('sendMessage', messageData);
     setInputMessage('');
+    setChatNotice('');
     socket.emit('stopTyping');
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
@@ -290,6 +298,12 @@ export default function Chat() {
           <p className="text-slate-400 text-xs sm:text-sm font-medium pb-3 hidden sm:block">Discuss tasks and share updates with your team.</p>
         </header>
 
+        {chatNotice && (
+          <p role="status" className="mx-3 mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 sm:mx-4">
+            {chatNotice}
+          </p>
+        )}
+
         {/* Chat Area */}
         <div ref={messageListRef} className={clsx('flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain p-3 sm:p-6 gap-2 sm:gap-3 no-scrollbar', !loadingMessages && contentFadeClass)}>
           {loadingMessages ? (
@@ -324,11 +338,11 @@ export default function Chat() {
                   )}
                 >
                   {!isSelf && (startsGroup ? (
-                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" className="h-6 w-6 sm:h-5 sm:w-5" />
+                    <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="sm" className="flex h-7 w-7 items-center justify-center leading-none shrink-0 select-none" />
                   ) : (
                     <>
-                      <span className="h-6 w-6 shrink-0 sm:hidden" aria-hidden="true" />
-                      <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="xs" className="hidden h-6 w-6 sm:block sm:h-5 sm:w-5" />
+                      <span className="h-7 w-7 shrink-0 sm:hidden" aria-hidden="true" />
+                      <UserAvatar user={{ name: msg.name, profilePhotoUrl: msg.profilePhotoUrl, role: msg.role, status: msg.status }} size="sm" className="hidden h-7 w-7 flex shrink-0 items-center justify-center leading-none select-none sm:flex" />
                     </>
                   ))}
 

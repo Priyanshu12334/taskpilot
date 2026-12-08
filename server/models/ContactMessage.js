@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const contactMessageSchema = new mongoose.Schema({
+  isDemo: { type: Boolean, default: false },
   sender: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

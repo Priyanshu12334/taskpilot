@@ -1,5 +1,7 @@
 const Chat = require('../models/Chat');
 const Task = require('../models/Task');
+const { isDemoUser, getDemoDataFilter } = require('../utils/demoData');
+const { cleanupStaleDemoSandbox, ensureDemoUsersReset } = require('../services/demoSandbox');
 
 // @desc    Send a message for a specific task
 // @route   POST /api/chat/send
@@ -12,7 +14,7 @@ const sendMessage = async (req, res) => {
       return res.status(400).json({ message: 'Task ID and message are required' });
     }
 
-    const task = await Task.findById(taskId);
+    const task = await Task.findOne({ _id: taskId, ...getDemoDataFilter(req.user) });
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
     }
@@ -28,6 +30,7 @@ const sendMessage = async (req, res) => {
 
     const chatMessage = await Chat.create({
       taskId,
+      isDemo: isDemoUser(req.user),
       sender: req.user._id,
       message
     });
@@ -46,9 +49,13 @@ const sendMessage = async (req, res) => {
 // @access  Private
 const getMessages = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      await ensureDemoUsersReset();
+      await cleanupStaleDemoSandbox();
+    }
     const { taskId } = req.params;
 
-    const task = await Task.findById(taskId);
+    const task = await Task.findOne({ _id: taskId, ...getDemoDataFilter(req.user) });
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
     }
@@ -62,7 +69,7 @@ const getMessages = async (req, res) => {
       return res.status(403).json({ message: 'Not allowed: Access to this chat is restricted.' });
     }
 
-    const messages = await Chat.find({ taskId })
+    const messages = await Chat.find({ taskId, ...getDemoDataFilter(req.user) })
       .populate('sender', 'name profilePhotoUrl role status')
       .sort({ createdAt: 1 });
 

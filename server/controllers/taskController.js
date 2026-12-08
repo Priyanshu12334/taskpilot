@@ -2,11 +2,39 @@ const taskService = require('../services/taskService');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Task = require('../models/Task');
+const mongoose = require('mongoose');
 const { getTaskCacheKey, getCache, setCache, clearUserTaskCache } = require('../config/redis');
+const { isDemoUser, getDemoDataFilter, getDemoUserFilter } = require('../utils/demoData');
+const {
+  DEMO_VISITOR_TASK_LIMIT,
+  demoVisitorTaskFilter,
+  cleanupStaleDemoSandbox,
+  ensureDemoUsersReset,
+} = require('../services/demoSandbox');
 
 const normalizeAssigneeIds = (assignedTo) => {
   const assignees = Array.isArray(assignedTo) ? assignedTo : assignedTo ? [assignedTo] : [];
   return [...new Set(assignees.filter(Boolean).map(assignee => (assignee?._id || assignee).toString()))];
+};
+
+const getWorkspaceTaskFilter = async (user) => {
+  const demoFilter = getDemoDataFilter(user);
+  if (isDemoUser(user)) return demoFilter;
+
+  const demoUserIds = await User.find({
+    $or: [
+      { isDemo: true },
+      { email: /@demo\.com$/i },
+    ],
+  }).distinct('_id');
+
+  return {
+    ...demoFilter,
+    assignedTo: { $nin: demoUserIds },
+    assignedBy: { $nin: demoUserIds },
+    createdBy: { $nin: demoUserIds },
+    user: { $nin: demoUserIds },
+  };
 };
 
 const buildAssigneeSnapshot = async (assigneeIds) => {
@@ -25,6 +53,12 @@ const buildAssigneeSnapshot = async (assigneeIds) => {
       role: assignedUser.role,
       status: assignedUser.status
     }));
+};
+
+const validateAssigneeScope = async (assigneeIds, user) => {
+  if (!assigneeIds.length) return true;
+  const users = await User.countDocuments({ _id: { $in: assigneeIds }, ...getDemoUserFilter(user) });
+  return users === assigneeIds.length;
 };
 
 const refreshActivityUserRoles = async (tasks) => {
@@ -124,9 +158,20 @@ const createTask = async (req, res) => {
 
     // Create task using service layer
     const assignedToIds = normalizeAssigneeIds(assignedTo);
+    if (!await validateAssigneeScope(assignedToIds, req.user)) {
+      return res.status(400).json({ message: 'Assignees must belong to your workspace.' });
+    }
+    if (isDemoUser(req.user)) {
+      await cleanupStaleDemoSandbox();
+      const visitorTaskCount = await Task.countDocuments(demoVisitorTaskFilter);
+      if (visitorTaskCount >= DEMO_VISITOR_TASK_LIMIT) {
+        return res.status(429).json({ message: `Demo workspaces allow up to ${DEMO_VISITOR_TASK_LIMIT} visitor-created tasks at a time.` });
+      }
+    }
     const assignedToSnapshot = await buildAssigneeSnapshot(assignedToIds);
     const task = await taskService.createTask({
       user: req.user._id,
+      isDemo: isDemoUser(req.user),
       assignedBy: req.user._id,
       title,
       description,
@@ -152,7 +197,7 @@ const createTask = async (req, res) => {
     }
 
     res.status(201).json(task);
-    req.app.get('io')?.emit('taskAnalyticsUpdated');
+    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
 
     // Trigger notification if assigned
     for (const assignedToId of assignedToIds) {
@@ -173,16 +218,23 @@ const createTask = async (req, res) => {
 // @access  Private
 const getTasks = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      await ensureDemoUsersReset();
+      await cleanupStaleDemoSandbox();
+    }
     const { page = 1, limit = 5, search = '', status = 'All', sort = 'latest' } = req.query;
 
     // --- Role-based visibility ---
     const role = req.user.role?.toLowerCase();
-    const query = {};
+    const query = { ...await getWorkspaceTaskFilter(req.user) };
     const isAdmin = role === 'admin';
 
     const wantsAllTasks = req.query.scope === 'all';
     if (wantsAllTasks && !isAdmin) {
       return res.status(403).json({ message: 'Admin role required to view all tasks.' });
+    }
+    if (req.query.assignedTo && !wantsAllTasks) {
+      return res.status(403).json({ message: 'Admin role required to filter tasks by team member.' });
     }
     if (!wantsAllTasks) query.assignedTo = req.user._id;
     // Admins can opt into the workspace-wide list for Manage Tasks.
@@ -190,6 +242,22 @@ const getTasks = async (req, res) => {
     // Keep the role-scoped visibility query separate from list filters so
     // dashboard statistics always represent all tasks visible to this user.
     const visibilityQuery = { ...query };
+
+    if (req.query.assignedTo) {
+      if (!mongoose.Types.ObjectId.isValid(req.query.assignedTo)) {
+        return res.status(400).json({ message: 'Invalid team member.' });
+      }
+      const assignee = await User.findOne({
+        _id: req.query.assignedTo,
+        role: { $in: ['admin', 'member', 'Admin', 'Member'] },
+        status: { $ne: 'blocked' },
+        ...getDemoUserFilter(req.user),
+      }).select('_id');
+      if (!assignee) {
+        return res.status(404).json({ message: 'Team member not found in your workspace.' });
+      }
+      query.assignedTo = assignee._id;
+    }
 
     console.log(`[getTasks] User: ${req.user.name} | Role: ${req.user.role} | Base query:`, JSON.stringify(query));
 
@@ -233,7 +301,9 @@ const getTasks = async (req, res) => {
     // Use a new cache namespace so prior filter-scoped stats are not served
     // until their old entries expire.
     const baseCacheKey = getTaskCacheKey(req.user._id, req.query);
-    const cacheKey = baseCacheKey ? `${baseCacheKey}:stats-v6-assigned-by` : null;
+    const cacheKey = !isDemoUser(req.user) && baseCacheKey
+      ? `${baseCacheKey}:stats-v8-demo-user-reference-filter`
+      : null;
     if (cacheKey) {
       const cachedData = await getCache(cacheKey);
       if (cachedData) {
@@ -296,14 +366,20 @@ const getTasks = async (req, res) => {
 // @access  Private/Admin
 const getTeamAnalytics = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      await ensureDemoUsersReset();
+      await cleanupStaleDemoSandbox();
+    }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const taskFilter = await getWorkspaceTaskFilter(req.user);
     const [tasks, teamUsers] = await Promise.all([
-      Task.find({}, 'assignedTo status dueDate').lean(),
+      Task.find(taskFilter, 'assignedTo status dueDate').lean(),
       User.find({
         role: { $regex: /^(admin|member)$/i },
-        status: 'active'
-      }).select('_id name profilePhotoUrl role status').lean()
+        status: 'active',
+        ...getDemoUserFilter(req.user)
+      }).select('_id name email isDemo profilePhotoUrl role status').lean()
     ]);
 
     console.info('[taskAnalytics] Loaded workspace data', {
@@ -317,6 +393,8 @@ const getTeamAnalytics = async (req, res) => {
     const workloadByUser = new Map(teamUsers.map(member => [member._id.toString(), {
       _id: member._id,
       name: member.name,
+      email: member.email,
+      isDemo: member.isDemo,
       profilePhotoUrl: member.profilePhotoUrl || '',
       role: member.role,
       assigned: 0,
@@ -371,7 +449,7 @@ const getTeamAnalytics = async (req, res) => {
 // @access  Private
 const updateTask = async (req, res) => {
   try {
-    const task = await taskService.findTaskById(req.params.id);
+    const task = await Task.findOne({ _id: req.params.id, ...getDemoDataFilter(req.user) });
 
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
@@ -416,7 +494,7 @@ const updateTask = async (req, res) => {
         if (status === 'Completed' && task.status !== 'Completed') {
           const io = req.app.get('io');
           if (io) {
-            io.emit('taskCompletedAlert', {
+            io.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskCompletedAlert', {
               user: req.user.name,
               userId: req.user._id,
               taskTitle: task.title,
@@ -430,6 +508,9 @@ const updateTask = async (req, res) => {
       }
       if (assignedTo !== undefined) {
         const newAssignedIds = normalizeAssigneeIds(assignedTo);
+        if (!await validateAssigneeScope(newAssignedIds, req.user)) {
+          return res.status(400).json({ message: 'Assignees must belong to your workspace.' });
+        }
         const addedAssigneeIds = newAssignedIds.filter(id => !existingAssigneeIds.includes(id));
         const removedAssigneeIds = existingAssigneeIds.filter(id => !newAssignedIds.includes(id));
 
@@ -483,7 +564,7 @@ const updateTask = async (req, res) => {
     }
 
     res.status(200).json(updatedTask);
-    req.app.get('io')?.emit('taskAnalyticsUpdated');
+    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
   } catch (error) {
     console.error('[updateTask] Error:', error.message);
     res.status(500).json({ message: error.message });
@@ -495,7 +576,7 @@ const updateTask = async (req, res) => {
 // @access  Private
 const deleteTask = async (req, res) => {
   try {
-    const task = await taskService.findTaskById(req.params.id);
+    const task = await Task.findOne({ _id: req.params.id, ...getDemoDataFilter(req.user) });
 
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
@@ -505,9 +586,8 @@ const deleteTask = async (req, res) => {
       return res.status(401).json({ message: 'Not authorized to delete tasks' });
     }
 
-    // Delete using service
-    await taskService.deleteTask(task);
-    req.app.get('io')?.emit('taskAnalyticsUpdated');
+    await Task.deleteOne({ _id: task._id, ...getDemoDataFilter(req.user) });
+    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
     
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
@@ -526,8 +606,9 @@ const deleteTask = async (req, res) => {
 
 const getWeeklyActivity = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const role = req.user.role?.toLowerCase();
-    const query = {};
+    const query = { ...await getWorkspaceTaskFilter(req.user) };
     const isAdmin = role === 'admin';
 
     if (!isAdmin) {

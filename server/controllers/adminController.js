@@ -1,12 +1,14 @@
 const User = require('../models/User');
 const { recordChatJoinedAt, syncChatSocketAccess } = require('../utils/chatAccess');
+const { getDemoUserFilter, isDemoUser } = require('../utils/demoData');
+const { cleanupStaleDemoSandbox } = require('../services/demoSandbox');
 
 // @desc    Promote a user to member (Full Access)
 // @route   PUT /api/admin/promote-user/:id
 // @access  Private/Admin
 const promoteUser = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -44,7 +46,7 @@ const promoteUser = async (req, res) => {
 // @access  Private/Admin
 const blockUser = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -75,7 +77,7 @@ const blockUser = async (req, res) => {
 // @access  Private/Admin
 const unblockUser = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -102,16 +104,18 @@ const unblockUser = async (req, res) => {
 // @access  Private/Admin
 const getAdminStats = async (req, res) => {
   try {
-    const totalUsers   = await User.countDocuments({});
-    const blockedUsers = await User.countDocuments({ status: 'blocked' });
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
+    const scope = getDemoUserFilter(req.user);
+    const totalUsers   = await User.countDocuments(scope);
+    const blockedUsers = await User.countDocuments({ ...scope, status: 'blocked' });
     const simpleUsers  = await User.countDocuments({ 
-      role: { $in: ['simpleUser', 'Pending'] }
+      role: { $in: ['simpleUser', 'Pending'] }, ...scope
     });
     const members      = await User.countDocuments({ 
-      role: { $in: ['member', 'Member'] }
+      role: { $in: ['member', 'Member'] }, ...scope
     });
     const admins       = await User.countDocuments({ 
-      role: { $in: ['admin', 'Admin'] }
+      role: { $in: ['admin', 'Admin'] }, ...scope
     });
 
     res.json({

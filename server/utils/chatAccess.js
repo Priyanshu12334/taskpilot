@@ -1,6 +1,7 @@
 const User = require('../models/User');
 
 const TEAM_CHAT_ROOM = 'team-chat';
+const getTeamChatRoom = (user) => user?.isDemo === true || user?.email?.toLowerCase()?.endsWith('@demo.com') ? 'demo-chat' : TEAM_CHAT_ROOM;
 
 const hasTeamChatAccess = (user) => {
   const role = user?.role?.toLowerCase();
@@ -53,13 +54,14 @@ const syncChatSocketAccess = async (io, user) => {
   for (const socket of sockets) {
     socket.data.chatUser = socketUser;
     if (canAccessChat) {
-      await socket.join(TEAM_CHAT_ROOM);
+      await socket.join(getTeamChatRoom(user));
       socket.emit('chatAccessChanged', {
         role: user.role,
         canAccessChat: user.canAccessChat,
       });
     } else {
       await socket.leave(TEAM_CHAT_ROOM);
+      await socket.leave('demo-chat');
       socket.emit('chatAccessRevoked');
     }
   }
@@ -67,6 +69,7 @@ const syncChatSocketAccess = async (io, user) => {
 
 module.exports = {
   TEAM_CHAT_ROOM,
+  getTeamChatRoom,
   hasTeamChatAccess,
   recordChatJoinedAt,
   ensurePendingChatJoinedAt,

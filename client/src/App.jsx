@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLoader from './components/AppLoader';
+import AppToastViewport from './components/AppToastViewport';
 import PageLoadingSkeleton from './components/PageLoadingSkeleton';
 import AuthenticatedLayout from './components/AuthenticatedLayout';
 import Landing from './pages/Landing';
@@ -105,6 +106,7 @@ function App() {
 
   return (
     <>
+      <AppToastViewport />
       {!isInitialLoading && (
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>
           <Routes>

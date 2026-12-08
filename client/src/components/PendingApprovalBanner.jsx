@@ -24,18 +24,18 @@ export default function PendingApprovalBanner({ user, showContactButton = true }
         </div>
       </div>
 
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:shrink-0">
+      <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-2.5">
         {showContactButton && (
           <button
             type="button"
             onClick={() => navigate('/contact')}
-            className="inline-flex h-8 items-center justify-center gap-2 rounded-lg bg-yellow-500 px-3 text-xs font-medium text-black transition-colors hover:bg-yellow-400 sm:text-sm"
+            className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-yellow-500 px-3 py-2 text-xs font-medium text-black transition-colors hover:bg-yellow-400 sm:w-auto sm:gap-2 sm:px-4 sm:text-sm"
           >
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             Contact Admin
           </button>
         )}
-        <span className="inline-flex h-8 items-center whitespace-nowrap rounded-lg bg-slate-800/80 px-3 text-xs text-slate-200">
+        <span className="inline-flex w-full items-center justify-center whitespace-nowrap rounded-lg bg-slate-800/80 px-3 py-2 text-center text-xs text-slate-200 sm:w-auto sm:text-sm">
           Status: Pending Approval
         </span>
       </div>

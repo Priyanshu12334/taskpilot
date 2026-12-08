@@ -2,6 +2,9 @@ const userService = require('../services/userService');
 const { syncChatSocketAccess } = require('../utils/chatAccess');
 const User = require('../models/User');
 const cloudinary = require('../config/cloudinary');
+const { isDemoUser, getDemoDataFilter, getDemoUserFilter } = require('../utils/demoData');
+const { cleanupStaleDemoSandbox, resetExpiredDemoUsers } = require('../services/demoSandbox');
+const DEMO_PROFILE_LOCK_MESSAGE = 'Profile details and password cannot be modified in Live Demo Mode.';
 
 const hasValidImageSignature = (file) => {
   const bytes = file.buffer;
@@ -115,6 +118,9 @@ const uploadProfilePhoto = async (req, res) => {
 // @access  Private
 const updateProfile = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      return res.status(403).json({ message: DEMO_PROFILE_LOCK_MESSAGE });
+    }
     const user = await userService.findUserById(req.user._id);
 
     if (!user) {
@@ -147,6 +153,10 @@ const updateProfile = async (req, res) => {
 // @access  Private
 const updatePassword = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      return res.status(403).json({ message: DEMO_PROFILE_LOCK_MESSAGE });
+    }
+
     const user = await userService.findUserById(req.user._id);
 
     if (!user) {
@@ -179,11 +189,15 @@ const updatePassword = async (req, res) => {
 // @access  Admin
 const getAllUsers = async (req, res) => {
   try {
+    await resetExpiredDemoUsers();
+    if (isDemoUser(req.user)) {
+      await cleanupStaleDemoSandbox();
+    }
     if (req.query.assignable === 'true' || req.query.role === 'member') {
-      const users = await userService.getAssignableUsers();
+      const users = await userService.getAssignableUsers(getDemoUserFilter(req.user));
       return res.json(users);
     }
-    const users = await userService.getAllUsers();
+    const users = await userService.getAllUsers(getDemoUserFilter(req.user));
     res.json(users);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -195,7 +209,11 @@ const getAllUsers = async (req, res) => {
 // @access  Private
 const getAssignableUsers = async (req, res) => {
   try {
-    const users = await userService.getAssignableUsers();
+    await resetExpiredDemoUsers();
+    if (isDemoUser(req.user)) {
+      await cleanupStaleDemoSandbox();
+    }
+    const users = await userService.getAssignableUsers(getDemoUserFilter(req.user));
     res.json(users);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -218,7 +236,7 @@ const updateUserRole = async (req, res) => {
       return res.status(400).json({ message: 'You cannot remove your own admin role.' });
     }
 
-    const updated = await userService.updateUserRole(req.params.id, role);
+    const updated = await userService.updateUserRole(req.params.id, role, getDemoUserFilter(req.user));
 
     if (!updated) {
       return res.status(404).json({ message: 'User not found.' });
@@ -264,13 +282,14 @@ const submitContactMessage = async (req, res) => {
       req.user.role || 'simpleUser',
       queryType || 'General Query',
       safeSubject,
-      safeMessage
+      safeMessage,
+      isDemoUser(req.user)
     );
 
     // Create notifications for Admins (excluding the sender if they are an admin)
     const User = require('../models/User');
     const Notification = require('../models/Notification');
-    const admins = await User.find({ role: { $in: ['admin', 'Admin'] } });
+    const admins = await User.find({ role: { $in: ['admin', 'Admin'] }, ...getDemoUserFilter(req.user) });
     const io = req.app.get('io');
 
     let actionText = 'support message';
@@ -314,7 +333,7 @@ const submitContactMessage = async (req, res) => {
     }
 
     if (io) {
-      io.emit('newContactMessage', contactMsg);
+      io.to(isDemoUser(req.user) ? 'demo-support' : 'main-support').emit('newContactMessage', contactMsg);
     }
 
     res.status(201).json({
@@ -338,7 +357,8 @@ const getContactMessageById = async (req, res) => {
     if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid message ID' });
     }
-    const message = await userService.getContactMessageById(req.params.id);
+    const scope = getDemoDataFilter(req.user);
+    const message = await userService.getContactMessageById(req.params.id, scope);
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, data: message });
   } catch (error) {
@@ -357,7 +377,7 @@ const getContactMessages = async (req, res) => {
     const queryType = req.query.queryType;
     const statusFilter = req.query.status;
 
-    let filter = {};
+    let filter = { ...getDemoDataFilter(req.user) };
     if (queryType && queryType !== 'All') {
       filter.queryType = queryType;
     }
@@ -384,7 +404,7 @@ const getContactMessages = async (req, res) => {
 const markContactMessageRead = async (req, res) => {
   try {
     const isRead = typeof req.body?.isRead === 'boolean' ? req.body.isRead : true;
-    const message = await userService.markContactMessageRead(req.params.id, isRead);
+    const message = await userService.markContactMessageRead(req.params.id, isRead, getDemoDataFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, data: message });
   } catch (error) {
@@ -398,7 +418,7 @@ const markContactMessageRead = async (req, res) => {
 const markContactMessageResolved = async (req, res) => {
   try {
     const { status } = req.body;
-    const message = await userService.markContactMessageResolved(req.params.id, status || 'resolved');
+    const message = await userService.markContactMessageResolved(req.params.id, status || 'resolved', getDemoDataFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, data: message });
   } catch (error) {
@@ -411,7 +431,7 @@ const markContactMessageResolved = async (req, res) => {
 // @access  Private/Admin
 const deleteContactMessage = async (req, res) => {
   try {
-    const message = await userService.deleteContactMessage(req.params.id);
+    const message = await userService.deleteContactMessage(req.params.id, getDemoDataFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, message: 'Support message deleted successfully' });
   } catch (error) {
@@ -426,7 +446,7 @@ const updateUserChatAccess = async (req, res) => {
   try {
     const { canAccessChat } = req.body;
 
-    const updated = await userService.updateUserChatAccess(req.params.id, canAccessChat);
+    const updated = await userService.updateUserChatAccess(req.params.id, canAccessChat, getDemoUserFilter(req.user));
 
     if (!updated) {
       return res.status(404).json({ message: 'User not found.' });

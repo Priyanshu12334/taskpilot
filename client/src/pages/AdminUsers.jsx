@@ -145,6 +145,7 @@ export default function AdminUsers() {
   const [loading, setLoading] = useState(!cachedUsers);
   const [refreshing, setRefreshing] = useState(false);
   const [rowLoading, setRowLoading] = useState({});
+  const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [search, setSearch]   = useState('');
   const [filterRole, setFilterRole] = useState('All');
   const [toasts, setToasts]   = useState([]);
@@ -189,6 +190,25 @@ export default function AdminUsers() {
     toastTimers.current.delete(id);
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
+
+  useEffect(() => {
+    if (!pendingConfirmation || rowLoading[pendingConfirmation.targetUser._id]) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setPendingConfirmation(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [pendingConfirmation, rowLoading]);
+
+  useEffect(() => {
+    if (!pendingConfirmation) return;
+    const updatedUser = users.find(entry => entry._id === pendingConfirmation.targetUser._id);
+    if (!updatedUser) return;
+    const completed = pendingConfirmation.action === 'block'
+      ? updatedUser.status === 'blocked'
+      : updatedUser.role?.toLowerCase() === (pendingConfirmation.action === 'make-admin' ? 'admin' : 'member');
+    if (completed) setPendingConfirmation(null);
+  }, [users, pendingConfirmation]);
 
   // ── Fetch users ──
   const fetchUsers = async (isRefresh = false, silent = false) => {
@@ -263,9 +283,6 @@ export default function AdminUsers() {
   };
 
   const handleBlock = async (targetUser) => {
-    const isConfirmed = window.confirm(`Are you sure you want to BLOCK "${targetUser.name}"? They will lose all access immediately.`);
-    if (!isConfirmed) return;
-
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.put(`/admin/block-user/${targetUser._id}`);
@@ -302,10 +319,6 @@ export default function AdminUsers() {
   };
 
   const requestRoleChange = async (targetUser, newRole) => {
-    const verb = newRole === 'Admin' ? 'Promote' : 'Demote';
-    const isConfirmed = window.confirm(`${verb} "${targetUser.name}" to ${newRole}? Access levels will change immediately.`);
-    if (!isConfirmed) return;
-
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.patch(`/user/${targetUser._id}/role`, { role: newRole });
@@ -321,6 +334,21 @@ export default function AdminUsers() {
       addToast(err.response?.data?.message || 'Action failed.', 'error');
     } finally {
       setRowLoading(prev => ({ ...prev, [targetUser._id]: false }));
+    }
+  };
+
+  const requestConfirmation = (action, targetUser) => {
+    setPendingConfirmation({ action, targetUser });
+  };
+
+  const confirmPendingAction = async () => {
+    if (!pendingConfirmation) return;
+    const { action, targetUser } = pendingConfirmation;
+    if (rowLoading[targetUser._id]) return;
+    if (action === 'block') {
+      await handleBlock(targetUser);
+    } else {
+      await requestRoleChange(targetUser, action === 'make-admin' ? 'Admin' : 'Member');
     }
   };
 
@@ -434,7 +462,7 @@ export default function AdminUsers() {
         </button>
         <button
           disabled={isLoading}
-          onClick={() => handleBlock(u)}
+          onClick={() => requestConfirmation('block', u)}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
         >
           <XCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
@@ -446,7 +474,7 @@ export default function AdminUsers() {
     return isAdmin ? (
       <button
         disabled={isLoading}
-        onClick={() => requestRoleChange(u, 'Member')}
+        onClick={() => requestConfirmation('demote-admin', u)}
         className="flex items-center justify-center gap-1.5 w-full sm:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
       >
         <ShieldOff className="w-3.5 h-3.5 shrink-0 sm:w-3.5 sm:h-3.5" />
@@ -456,7 +484,7 @@ export default function AdminUsers() {
       <div className="flex flex-wrap gap-1.5 sm:gap-1.5">
         <button
           disabled={isLoading}
-          onClick={() => requestRoleChange(u, 'Admin')}
+          onClick={() => requestConfirmation('make-admin', u)}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
         >
           <Shield className="h-3.5 w-3.5 shrink-0 sm:h-3.5 sm:w-3.5" />
@@ -464,7 +492,7 @@ export default function AdminUsers() {
         </button>
         <button
           disabled={isLoading}
-          onClick={() => handleBlock(u)}
+          onClick={() => requestConfirmation('block', u)}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
           title="Block user"
         >
@@ -498,9 +526,78 @@ export default function AdminUsers() {
     );
   };
 
+  const confirmationDetails = pendingConfirmation ? {
+    'make-admin': {
+      title: 'Promote to Admin?',
+      message: `Grant full admin privileges to ${pendingConfirmation.targetUser.name}? They will be able to manage tasks and team roles.`,
+      confirmLabel: 'Make Admin',
+      confirmClass: 'bg-emerald-600 hover:bg-emerald-500',
+    },
+    'demote-admin': {
+      title: 'Demote to Member?',
+      message: `Remove admin privileges from ${pendingConfirmation.targetUser.name}? They will only have standard member access.`,
+      confirmLabel: 'Demote',
+      confirmClass: 'bg-amber-600 hover:bg-amber-500',
+    },
+    block: {
+      title: 'Block User?',
+      message: `Revoke workspace access for ${pendingConfirmation.targetUser.name}? They will no longer be able to log in or view tasks.`,
+      confirmLabel: 'Block User',
+      confirmClass: 'bg-rose-600 hover:bg-rose-500',
+    },
+  }[pendingConfirmation.action] : null;
+  const isConfirmationLoading = pendingConfirmation
+    ? !!rowLoading[pendingConfirmation.targetUser._id]
+    : false;
+
   return (
     <>
       <Toast toasts={toasts} removeToast={removeToast} />
+
+      {pendingConfirmation && confirmationDetails && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isConfirmationLoading) setPendingConfirmation(null);
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="user-action-confirm-title"
+            aria-describedby="user-action-confirm-message"
+            className="w-full max-w-md rounded-2xl border border-slate-700/70 bg-slate-900 p-6 shadow-2xl"
+          >
+            <h2 id="user-action-confirm-title" className="text-lg font-bold text-white">
+              {confirmationDetails.title}
+            </h2>
+            <p id="user-action-confirm-message" className="mt-2 text-sm leading-relaxed text-slate-400">
+              {confirmationDetails.message}
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={isConfirmationLoading}
+                onClick={() => setPendingConfirmation(null)}
+                className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-300 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmationLoading}
+                onClick={confirmPendingAction}
+                className={clsx(
+                  'rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                  confirmationDetails.confirmClass
+                )}
+              >
+                {isConfirmationLoading ? 'Updating...' : confirmationDetails.confirmLabel}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <div className="min-h-screen sm:h-screen bg-slate-900 text-white flex flex-col sm:flex-row sm:overflow-hidden relative overflow-x-hidden">
 

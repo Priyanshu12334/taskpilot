@@ -17,19 +17,20 @@ const updateUserPassword = async (user, newPassword) => {
   return await user.save();
 };
 
-const getAllUsers = async () => {
-  return await User.find().select('name email role canAccessChat purpose status profilePhotoUrl');
+const getAllUsers = async (scope = {}) => {
+  return await User.find(scope).select('name email role canAccessChat purpose status profilePhotoUrl isDemo');
 };
 
-const getAssignableUsers = async () => {
+const getAssignableUsers = async (scope = {}) => {
   return await User.find({
+    ...scope,
     role: { $in: ['member', 'Member', 'admin', 'Admin'] },
     status: { $ne: 'blocked' }
-  }).select('name email role canAccessChat purpose status profilePhotoUrl');
+  }).select('name email role canAccessChat purpose status profilePhotoUrl isDemo');
 };
 
-const updateUserRole = async (userId, role) => {
-  const user = await User.findById(userId);
+const updateUserRole = async (userId, role, scope = {}) => {
+  const user = await User.findOne({ _id: userId, ...scope });
   if (!user) return null;
   const previousRole = user.role?.toLowerCase();
   user.role = role;
@@ -39,8 +40,8 @@ const updateUserRole = async (userId, role) => {
   return await user.save();
 };
 
-const updateUserChatAccess = async (userId, canAccessChat) => {
-  const user = await User.findById(userId);
+const updateUserChatAccess = async (userId, canAccessChat, scope = {}) => {
+  const user = await User.findOne({ _id: userId, ...scope });
   if (!user) return null;
   user.canAccessChat = canAccessChat;
   if (canAccessChat && !['admin', 'member'].includes(user.role?.toLowerCase())) {
@@ -49,10 +50,11 @@ const updateUserChatAccess = async (userId, canAccessChat) => {
   return await user.save();
 };
 
-const createContactMessage = async (senderId, name, email, role, queryType, subject, message) => {
+const createContactMessage = async (senderId, name, email, role, queryType, subject, message, isDemo = false) => {
   const ContactMessage = require('../models/ContactMessage');
   return await ContactMessage.create({
     sender: senderId,
+    isDemo,
     name,
     email,
     role,
@@ -64,10 +66,10 @@ const createContactMessage = async (senderId, name, email, role, queryType, subj
   });
 };
 
-const getContactMessages = async (filter = {}, page = 1, limit = 10, search = '') => {
+const getContactMessages = async (filter = {}, page = 1, limit = 10, search = '', scope = {}) => {
   const ContactMessage = require('../models/ContactMessage');
 
-  let matchQuery = { ...filter };
+  let matchQuery = { ...filter, ...scope };
   if (search && search.trim()) {
     matchQuery.$or = [
       { name: { $regex: search.trim(), $options: 'i' } },
@@ -78,7 +80,7 @@ const getContactMessages = async (filter = {}, page = 1, limit = 10, search = ''
 
   const skip = (page - 1) * limit;
   const total = await ContactMessage.countDocuments(matchQuery);
-  const unreadCount = await ContactMessage.countDocuments({ isRead: false });
+  const unreadCount = await ContactMessage.countDocuments({ ...scope, isRead: false });
 
   const messages = await ContactMessage.find(matchQuery)
     .populate('sender', 'name email role status profilePhotoUrl')
@@ -95,33 +97,33 @@ const getContactMessages = async (filter = {}, page = 1, limit = 10, search = ''
   };
 };
 
-const getContactMessageById = async (messageId) => {
+const getContactMessageById = async (messageId, scope = {}) => {
   const ContactMessage = require('../models/ContactMessage');
-  return await ContactMessage.findById(messageId)
+  return await ContactMessage.findOne({ _id: messageId, ...scope })
     .populate('sender', 'name email role status profilePhotoUrl');
 };
 
-const markContactMessageRead = async (messageId, isRead = true) => {
+const markContactMessageRead = async (messageId, isRead = true, scope = {}) => {
   const ContactMessage = require('../models/ContactMessage');
-  return await ContactMessage.findByIdAndUpdate(
-    messageId,
+  return await ContactMessage.findOneAndUpdate(
+    { _id: messageId, ...scope },
     { $set: { isRead } },
     { new: true }
   ).populate('sender', 'name email role status profilePhotoUrl');
 };
 
-const markContactMessageResolved = async (messageId, status = 'resolved') => {
+const markContactMessageResolved = async (messageId, status = 'resolved', scope = {}) => {
   const ContactMessage = require('../models/ContactMessage');
-  return await ContactMessage.findByIdAndUpdate(
-    messageId,
+  return await ContactMessage.findOneAndUpdate(
+    { _id: messageId, ...scope },
     { $set: { status } },
     { new: true }
   ).populate('sender', 'name email role status profilePhotoUrl');
 };
 
-const deleteContactMessage = async (messageId) => {
+const deleteContactMessage = async (messageId, scope = {}) => {
   const ContactMessage = require('../models/ContactMessage');
-  return await ContactMessage.findByIdAndDelete(messageId);
+  return await ContactMessage.findOneAndDelete({ _id: messageId, ...scope });
 };
 
 module.exports = {

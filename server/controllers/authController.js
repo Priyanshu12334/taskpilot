@@ -1,6 +1,8 @@
 const authService = require('../services/authService');
 const generateToken = require('../utils/generateToken');
 const { ensurePendingChatJoinedAt, hasTeamChatAccess } = require('../utils/chatAccess');
+const { isDemoUser } = require('../utils/demoData');
+const { cleanupStaleDemoSandbox, resetExpiredDemoUsers } = require('../services/demoSandbox');
 
 const notifyAdminsOfPendingUser = async (req, pendingUser) => {
   const User = require('../models/User');
@@ -90,6 +92,10 @@ const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
+    if (isDemoUser({ email: typeof email === 'string' ? email.trim().toLowerCase() : '' })) {
+      await resetExpiredDemoUsers();
+    }
+
     // Fetch user including hidden password via service
     let user = await authService.findUserForLogin(email);
 
@@ -123,6 +129,7 @@ const loginUser = async (req, res) => {
         role: effectiveRole,
         status: user.status,
         canAccessChat: user.canAccessChat,
+        isDemo: user.isDemo === true,
         chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
         token: generateToken(user._id),
@@ -140,6 +147,10 @@ const loginUser = async (req, res) => {
 // @access  Private
 const getUserProfile = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      await resetExpiredDemoUsers();
+      await cleanupStaleDemoSandbox();
+    }
     let user = await authService.findUserById(req.user._id);
 
     if (user) {
@@ -154,6 +165,7 @@ const getUserProfile = async (req, res) => {
         role: user.role,
         status: user.status,
         canAccessChat: user.canAccessChat,
+        isDemo: user.isDemo === true,
         chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
       });

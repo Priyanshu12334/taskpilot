@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const chatSchema = new mongoose.Schema({
+  isDemo: { type: Boolean, default: false },
   taskId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Task',

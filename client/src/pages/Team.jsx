@@ -184,7 +184,7 @@ export default function Team() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.18),transparent_55%),radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.07),transparent_50%)]"
       />
-      <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto sm:pt-0" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+      <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto no-scrollbar sm:pt-0" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <div className="w-full max-w-5xl p-4 sm:p-8 lg:p-12">
           <header className="mb-6">
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">Team</h1>
@@ -288,8 +288,8 @@ export default function Team() {
 
           </section>
 
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-slate-500">
+          <div className="mt-6 flex flex-col items-center justify-between gap-4 border-t border-slate-800 pt-6 sm:flex-row">
+            <p className="text-xs font-medium text-slate-400">
               {firstVisible}-{lastVisible} of {filteredMembers.length} people
             </p>
             <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
@@ -298,7 +298,7 @@ export default function Team() {
                 onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                 disabled={totalPages <= 1 || currentPage === 1}
                 aria-label="Previous page"
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-xs text-slate-300 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Previous
@@ -314,10 +314,10 @@ export default function Team() {
                       aria-label={`Page ${page}`}
                       aria-current={currentPage === page ? 'page' : undefined}
                       className={clsx(
-                        'h-8 min-w-8 rounded-lg px-2 text-xs transition-colors',
+                        'min-w-8 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors',
                         currentPage === page
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                          ? 'border-slate-700 bg-slate-800 text-slate-300'
+                          : 'border-transparent text-slate-400 hover:bg-slate-800 hover:text-white'
                       )}
                     >
                       {page}
@@ -330,7 +330,7 @@ export default function Team() {
                 onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
                 disabled={totalPages <= 1 || currentPage === totalPages}
                 aria-label="Next page"
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-xs text-slate-300 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Next
                 <ChevronRight className="h-3.5 w-3.5" />

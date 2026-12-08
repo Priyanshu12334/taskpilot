@@ -17,8 +17,16 @@ const { apiLimiter } = require('./middleware/rateLimiter');
 const Message = require('./models/Message');
 const User = require('./models/User');
 const { protect, teamChatAccess } = require('./middleware/authMiddleware');
+const { isDemoUser, getDemoDataFilter } = require('./utils/demoData');
+const {
+  DEMO_VISITOR_MESSAGE_LIMIT,
+  demoVisitorMessageFilter,
+  cleanupStaleDemoSandbox,
+  ensureDemoUsersReset,
+} = require('./services/demoSandbox');
 const {
   TEAM_CHAT_ROOM,
+  getTeamChatRoom,
   ensurePendingChatJoinedAt,
   hasTeamChatAccess
 } = require('./utils/chatAccess');
@@ -26,6 +34,13 @@ const {
 // Connect to the database
 connectDB();
 connectRedis();
+
+const demoUserResetInterval = setInterval(() => {
+  ensureDemoUsersReset().catch((error) => {
+    console.error('[demo] Background user reset check failed:', error.message);
+  });
+}, 5 * 60 * 1000);
+demoUserResetInterval.unref?.();
 
 // Initialize the Express application
 const allowedOrigins = [
@@ -56,32 +71,32 @@ const getSocketUser = (user) => ({
 
 const getCurrentChatUser = async (socket) => {
   const user = await User.findById(socket.data.userId)
-    .select('name role status canAccessChat chatJoinedAt profilePhotoUrl');
+    .select('name role status canAccessChat chatJoinedAt profilePhotoUrl isDemo email');
 
   if (!hasTeamChatAccess(user)) {
-    await socket.leave(TEAM_CHAT_ROOM);
+    await socket.leave(getTeamChatRoom(user));
     socket.emit('chatAccessRevoked');
     return null;
   }
 
   socket.data.chatUser = getSocketUser(user);
-  await socket.join(TEAM_CHAT_ROOM);
+  await socket.join(getTeamChatRoom(user));
   return user;
 };
 
-const emitToEligibleChatSockets = async (event, payload, eventTime, excludeSocketId) => {
-  const sockets = await io.in(TEAM_CHAT_ROOM).fetchSockets();
+const emitToEligibleChatSockets = async (event, payload, eventTime, excludeSocketId, room) => {
+  const sockets = await io.in(room).fetchSockets();
   const userIds = [...new Set(sockets.map((socket) => socket.data.userId).filter(Boolean))];
   if (userIds.length === 0) return;
 
   const users = await User.find({ _id: { $in: userIds } })
-    .select('name role status canAccessChat chatJoinedAt profilePhotoUrl');
+    .select('name role status canAccessChat chatJoinedAt profilePhotoUrl isDemo email');
   const usersById = new Map(users.map((user) => [user._id.toString(), user]));
 
   for (const recipientSocket of sockets) {
     const recipient = usersById.get(recipientSocket.data.userId);
     if (!hasTeamChatAccess(recipient)) {
-      await recipientSocket.leave(TEAM_CHAT_ROOM);
+      await recipientSocket.leave(getTeamChatRoom(recipient));
       recipientSocket.emit('chatAccessRevoked');
       continue;
     }
@@ -110,7 +125,7 @@ io.use(async (socket, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     let user = await User.findById(decoded.id)
-      .select('name role status canAccessChat chatJoinedAt profilePhotoUrl');
+      .select('name role status canAccessChat chatJoinedAt profilePhotoUrl isDemo email');
     if (!user || user.status?.toLowerCase() === 'blocked') {
       return next(new Error('Not authorized'));
     }
@@ -132,7 +147,7 @@ io.on('connection', async (socket) => {
   let user;
   try {
     user = await User.findById(socket.data.userId)
-      .select('name role status canAccessChat chatJoinedAt profilePhotoUrl');
+      .select('name role status canAccessChat chatJoinedAt profilePhotoUrl isDemo email');
   } catch (error) {
     console.error('Socket connection setup error:', error);
     socket.disconnect(true);
@@ -144,7 +159,9 @@ io.on('connection', async (socket) => {
   }
 
   await socket.join(`user:${user._id}`);
-  if (hasTeamChatAccess(user)) await socket.join(TEAM_CHAT_ROOM);
+  if (hasTeamChatAccess(user)) await socket.join(getTeamChatRoom(user));
+  await socket.join(user.isDemo === true || user.email?.endsWith('@demo.com') ? 'demo-support' : 'main-support');
+  await socket.join(user.isDemo === true || user.email?.endsWith('@demo.com') ? 'demo-workspace' : 'main-workspace');
   console.log(`User connected: ${socket.id}`);
 
   socket.on('sendMessage', async (data) => {
@@ -152,8 +169,21 @@ io.on('connection', async (socket) => {
       const sender = await getCurrentChatUser(socket);
       if (!sender || typeof data?.text !== 'string' || !data.text.trim()) return;
 
+      if (isDemoUser(sender)) {
+        await cleanupStaleDemoSandbox();
+        const visitorMessageCount = await Message.countDocuments(demoVisitorMessageFilter);
+        if (visitorMessageCount >= DEMO_VISITOR_MESSAGE_LIMIT) {
+          socket.emit('demoMessageLimitReached', {
+            message: `Demo workspaces allow up to ${DEMO_VISITOR_MESSAGE_LIMIT} visitor-created chat messages at a time.`,
+          });
+          return;
+        }
+      }
+
       const newMessage = await Message.create({
         user: sender._id,
+        isDemo: isDemoUser(sender),
+        isSeeded: false,
         name: sender.name,
         text: data.text.trim()
       });
@@ -167,7 +197,7 @@ io.on('connection', async (socket) => {
         status: sender?.status,
         text: newMessage.text,
         timestamp: newMessage.createdAt
-      }, newMessage.createdAt);
+      }, newMessage.createdAt, undefined, getTeamChatRoom(sender));
     } catch (error) {
       console.error("Message save error:", error);
     }
@@ -178,7 +208,7 @@ io.on('connection', async (socket) => {
       const sender = await getCurrentChatUser(socket);
       if (!sender) return;
 
-      const message = await Message.findById(messageId);
+      const message = await Message.findOne({ _id: messageId, isDemo: sender.isDemo === true || sender.email?.endsWith('@demo.com') });
       const isAdmin = sender.role?.toLowerCase() === 'admin';
       const joinedAt = sender.chatJoinedAt;
       const isInVisibleHistory = isAdmin || !joinedAt || message?.createdAt >= joinedAt;
@@ -187,8 +217,11 @@ io.on('connection', async (socket) => {
         && message.user.toString() === sender._id.toString()
         && isInVisibleHistory
       ) {
-        await Message.findByIdAndDelete(messageId);
-        await emitToEligibleChatSockets('messageDeleted', messageId, new Date());
+        await Message.findOneAndDelete({
+          _id: messageId,
+          ...getDemoDataFilter(sender),
+        });
+        await emitToEligibleChatSockets('messageDeleted', messageId, new Date(), undefined, getTeamChatRoom(sender));
       }
     } catch (error) {
       console.error("Message delete error:", error);
@@ -199,7 +232,7 @@ io.on('connection', async (socket) => {
     try {
       const sender = await getCurrentChatUser(socket);
       if (sender) {
-        await emitToEligibleChatSockets('userTyping', sender.name, new Date(), socket.id);
+        await emitToEligibleChatSockets('userTyping', sender.name, new Date(), socket.id, getTeamChatRoom(sender));
       }
     } catch (error) {
       console.error("Typing notification error:", error);
@@ -210,7 +243,7 @@ io.on('connection', async (socket) => {
     try {
       const sender = await getCurrentChatUser(socket);
       if (sender) {
-        await emitToEligibleChatSockets('userStopTyping', null, new Date(), socket.id);
+        await emitToEligibleChatSockets('userStopTyping', null, new Date(), socket.id, getTeamChatRoom(sender));
       }
     } catch (error) {
       console.error("Typing notification error:", error);
@@ -252,8 +285,16 @@ app.use('/api/chat', require('./routes/chatRoutes'));
 // Simple message fetch API strictly for chat initialization
 app.get('/api/messages', protect, teamChatAccess, async (req, res) => {
   try {
+    if (isDemoUser(req.user)) {
+      await ensureDemoUsersReset();
+      await Message.deleteMany({
+        isDemo: true,
+        isSeeded: { $ne: true },
+        createdAt: { $lt: new Date(Date.now() - 10 * 60 * 1000) },
+      });
+    }
     // Limits payload conservatively
-    const query = {};
+    const query = { isDemo: isDemoUser(req.user) ? true : { $ne: true } };
     if (req.user.role?.toLowerCase() !== 'admin' && req.user.chatJoinedAt) {
       query.createdAt = { $gte: req.user.chatJoinedAt };
     }

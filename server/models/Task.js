@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 
 const taskSchema = new mongoose.Schema({
+  isDemo: { type: Boolean, default: false },
+  isSeeded: { type: Boolean, default: false },
   user: {
     type: mongoose.Schema.Types.ObjectId,
     required: true,

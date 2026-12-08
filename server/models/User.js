@@ -32,6 +32,8 @@ const userSchema = new mongoose.Schema({
     enum: ['pending', 'active', 'blocked'],
     default: 'active',
   },
+  isDemo: { type: Boolean, default: false },
+  demoModifiedAt: { type: Date, default: null },
   purpose: {
     type: String,
     default: '',
@@ -62,6 +64,15 @@ const userSchema = new mongoose.Schema({
 
 // Hash the password before saving a new or modified user
 userSchema.pre('save', async function() {
+  const resettableDemoEmails = ['rohit@demo.com', 'priya@demo.com'];
+  if (
+    !this.isNew
+    && resettableDemoEmails.includes(this.email?.toLowerCase())
+    && (this.isModified('role') || this.isModified('status') || this.isModified('canAccessChat'))
+  ) {
+    this.demoModifiedAt = new Date();
+  }
+
   if (!this.isModified('password')) {
     return;
   }

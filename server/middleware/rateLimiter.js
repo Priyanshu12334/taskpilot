@@ -27,14 +27,30 @@ const notificationReadLimiter = rateLimit({
   }
 });
 
-// Strict rate limiter for login attempts (mitigates brute force attacks)
+const isDemoLoginEmail = (req) => req.body?.email === 'admin@demo.com'
+  || req.body?.email === 'member@demo.com';
+
+// Strict rate limiter remains in place for every non-demo login.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 10, // Max 10 login attempts per 15 minutes per IP
   standardHeaders: 'draft-8',
   legacyHeaders: false,
+  skip: isDemoLoginEmail,
   message: {
     message: 'Too many login attempts from this IP, please try again after 15 minutes.'
+  }
+});
+
+// Demo buttons can be used frequently during walkthroughs, while still having a separate per-IP cap.
+const demoAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: (req) => !isDemoLoginEmail(req),
+  message: {
+    message: 'Too many demo login attempts from this IP, please try again after 15 minutes.'
   }
 });
 
@@ -86,6 +102,7 @@ module.exports = {
   apiLimiter,
   notificationReadLimiter,
   authLimiter,
+  demoAuthLimiter,
   registerLimiter,
   aiLimiter,
   contactLimiter,

@@ -18,15 +18,17 @@ const updateUserPassword = async (user, newPassword) => {
 };
 
 const getAllUsers = async (scope = {}) => {
-  return await User.find(scope).select('name email role canAccessChat purpose status profilePhotoUrl isDemo');
+  return await User.find(scope).select('name email role canAccessChat purpose status isApproved profilePhotoUrl isDemo isDefaultDemo');
 };
 
 const getAssignableUsers = async (scope = {}) => {
   return await User.find({
     ...scope,
     role: { $in: ['member', 'Member', 'admin', 'Admin'] },
-    status: { $ne: 'blocked' }
-  }).select('name email role canAccessChat purpose status profilePhotoUrl isDemo');
+    status: { $nin: ['pending', 'blocked'] },
+    isApproved: { $ne: false },
+    isBlocked: { $ne: true }
+  }).select('name email role canAccessChat purpose status isApproved profilePhotoUrl isDemo isDefaultDemo');
 };
 
 const updateUserRole = async (userId, role, scope = {}) => {
@@ -34,6 +36,7 @@ const updateUserRole = async (userId, role, scope = {}) => {
   if (!user) return null;
   const previousRole = user.role?.toLowerCase();
   user.role = role;
+  user.isApproved = ['admin', 'member'].includes(role?.toLowerCase()) && user.status?.toLowerCase() === 'active';
   if (previousRole !== 'member' && role?.toLowerCase() === 'member') {
     recordChatJoinedAt(user);
   }

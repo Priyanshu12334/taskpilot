@@ -1,13 +1,15 @@
 const Chat = require('../models/Chat');
 const Task = require('../models/Task');
+const User = require('../models/User');
 const { isDemoUser, getDemoDataFilter } = require('../utils/demoData');
-const { cleanupStaleDemoSandbox, ensureDemoUsersReset } = require('../services/demoSandbox');
+const { cleanupStaleDemoSandbox, ensureDemoUsersReset, markDemoSandboxModified } = require('../services/demoSandbox');
 
 // @desc    Send a message for a specific task
 // @route   POST /api/chat/send
 // @access  Private
 const sendMessage = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const { taskId, message } = req.body;
 
     if (!taskId || !message) {
@@ -34,6 +36,7 @@ const sendMessage = async (req, res) => {
       sender: req.user._id,
       message
     });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     // Populate sender info for frontend
     const populatedMessage = await Chat.findById(chatMessage._id).populate('sender', 'name profilePhotoUrl role status');
@@ -69,11 +72,22 @@ const getMessages = async (req, res) => {
       return res.status(403).json({ message: 'Not allowed: Access to this chat is restricted.' });
     }
 
-    const messages = await Chat.find({ taskId, ...getDemoDataFilter(req.user) })
-      .populate('sender', 'name profilePhotoUrl role status')
+    const demoUserIds = !isDemoUser(req.user)
+      ? await User.find({ $or: [{ isDemo: true }, { email: /@demo\.com$/i }] }).distinct('_id')
+      : [];
+    const messages = await Chat.find({
+      taskId,
+      ...getDemoDataFilter(req.user),
+      ...(!isDemoUser(req.user) && demoUserIds.length ? { sender: { $nin: demoUserIds } } : {}),
+    })
+      .populate('sender', 'name profilePhotoUrl role status isDemo email')
       .sort({ createdAt: 1 });
 
-    res.status(200).json(messages);
+    const filteredMessages = isDemoUser(req.user)
+      ? messages
+      : messages.filter((msg) => !isDemoUser(msg.sender));
+
+    res.status(200).json(filteredMessages);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

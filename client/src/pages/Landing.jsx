@@ -1,33 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Sparkles, Check, ArrowDown } from 'lucide-react';
 import { FaGithub, FaGlobe, FaLinkedin } from 'react-icons/fa';
 import { MdEmail } from 'react-icons/md';
 import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
 import RoleBadge from '../components/RoleBadge';
-import { toast } from '../utils/toast';
+import { startLocalDemo } from '../utils/demoSession';
 
 export default function Landing() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, startDemoSession } = useAuth();
+  const navigate = useNavigate();
   const [openFaq, setOpenFaq] = useState(null);
-  const [demoLoading, setDemoLoading] = useState(false);
-
-  const handleDemoLogin = async (role) => {
-    setDemoLoading(true);
-    const creds = role === 'admin' ? { email: 'admin@demo.com', password: 'Demo@1234' } : { email: 'member@demo.com', password: 'Demo@1234' };
-    try {
-      const result = await login(creds.email, creds.password);
-      if (result.success) {
-        window.location.href = '/dashboard';
-      } else {
-        setDemoLoading(false);
-        toast.error(result.message || 'Demo login failed');
-      }
-    } catch (err) {
-      setDemoLoading(false);
-      toast.error('Demo login failed');
-    }
+  const handleDemoLogin = (role) => {
+    const demoUser = startLocalDemo(role);
+    startDemoSession(demoUser);
+    navigate('/dashboard', { replace: true });
   };
 
   // Hide browser scrollbar on landing page while keeping vertical scrolling functional

@@ -32,8 +32,12 @@ const userSchema = new mongoose.Schema({
     enum: ['pending', 'active', 'blocked'],
     default: 'active',
   },
+  isApproved: { type: Boolean, default: true },
   isDemo: { type: Boolean, default: false },
+  isDefaultDemo: { type: Boolean, default: false },
   demoModifiedAt: { type: Date, default: null },
+  demoResetStartedAt: { type: Date, default: null },
+  demoSeedVersion: { type: String, default: '' },
   purpose: {
     type: String,
     default: '',
@@ -64,7 +68,7 @@ const userSchema = new mongoose.Schema({
 
 // Hash the password before saving a new or modified user
 userSchema.pre('save', async function() {
-  const resettableDemoEmails = ['rohit@demo.com', 'priya@demo.com'];
+  const resettableDemoEmails = ['rohit@demo.com'];
   if (
     !this.isNew
     && resettableDemoEmails.includes(this.email?.toLowerCase())
@@ -79,6 +83,26 @@ userSchema.pre('save', async function() {
   // Generate a salt with 10 rounds
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
+});
+
+userSchema.pre('deleteOne', { document: true, query: false }, function(next) {
+  if (this.isDefaultDemo) return next(new Error('Default demo accounts cannot be deleted.'));
+  return next();
+});
+const queryExcludesDefaultDemoUsers = (filter = {}) => (
+  filter.isDefaultDemo === false || filter.isDefaultDemo?.$ne === true
+);
+userSchema.pre('deleteOne', { document: false, query: true }, function(next) {
+  if (!queryExcludesDefaultDemoUsers(this.getFilter())) return next(new Error('Default demo accounts are protected from deletion.'));
+  return next();
+});
+userSchema.pre('findOneAndDelete', function(next) {
+  if (!queryExcludesDefaultDemoUsers(this.getFilter())) return next(new Error('Default demo accounts are protected from deletion.'));
+  return next();
+});
+userSchema.pre('deleteMany', function(next) {
+  if (!queryExcludesDefaultDemoUsers(this.getFilter())) return next(new Error('Default demo accounts are protected from deletion.'));
+  return next();
 });
 
 // Method to verify passwords during login

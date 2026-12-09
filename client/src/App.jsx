@@ -10,6 +10,7 @@ import Register from './pages/Register';
 import { useAuth } from './context/AuthContext';
 import { wakeServer } from './services/api';
 import { hasTeamChatAccess, isApprovalPending } from './utils/roleUtils';
+import { ensureDemoDataFresh } from './utils/demoSession';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -103,6 +104,10 @@ function App() {
   useEffect(() => {
     wakeServer();
   }, []);
+
+  useEffect(() => {
+    if (user?.isDemo) ensureDemoDataFresh();
+  }, [location.key, user?.isDemo]);
 
   return (
     <>

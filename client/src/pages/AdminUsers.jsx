@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   Shield, ShieldOff, Users, CheckCircle2, ArrowUpCircle,
   AlertCircle, Search, X, MessageSquare,
-  Trash2, XCircle, ChevronLeft, ChevronRight
+  Trash2, XCircle, ChevronLeft, ChevronRight, LockKeyhole, Lock
 } from 'lucide-react';
 import api from '../services/api';
 import clsx from 'clsx';
@@ -131,6 +131,7 @@ const UserCardSkeleton = () => (
 // ─── Main Page ───────────────────────────────────────────
 export default function AdminUsers() {
   const { user, updateUserData } = useAuth();
+  const demoMode = user?.isDemo === true;
 
   // Clear user cache if user changes (e.g. log out and log in as another user)
   if (cachedForUserId !== user?._id) {
@@ -238,6 +239,14 @@ export default function AdminUsers() {
   };
 
   const fetchStats = async () => {
+    if (demoMode) {
+      const demoStats = { totalUsers: 3, simpleUsers: 1, members: 1, admins: 1, blockedUsers: 0 };
+      setStats(demoStats);
+      cachedAdminStats = demoStats;
+      cachedAdminStatsAt = Date.now();
+      setLoadingStats(false);
+      return;
+    }
     const userInfo = localStorage.getItem('userInfo');
     if (!user || user.role?.toLowerCase() !== 'admin' || !userInfo) return;
     const { token } = JSON.parse(userInfo || '{}');
@@ -260,6 +269,7 @@ export default function AdminUsers() {
 
   // ── Actions ──
   const handlePromote = async (targetUser) => {
+    if (demoMode) return;
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.put(`/admin/promote-user/${targetUser._id}`);
@@ -283,6 +293,7 @@ export default function AdminUsers() {
   };
 
   const handleBlock = async (targetUser) => {
+    if (demoMode) return;
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.put(`/admin/block-user/${targetUser._id}`);
@@ -301,6 +312,7 @@ export default function AdminUsers() {
   };
 
   const handleUnblock = async (targetUser) => {
+    if (demoMode) return;
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.put(`/admin/unblock-user/${targetUser._id}`);
@@ -319,6 +331,7 @@ export default function AdminUsers() {
   };
 
   const requestRoleChange = async (targetUser, newRole) => {
+    if (demoMode) return;
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
       const res = await api.patch(`/user/${targetUser._id}/role`, { role: newRole });
@@ -338,10 +351,12 @@ export default function AdminUsers() {
   };
 
   const requestConfirmation = (action, targetUser) => {
+    if (demoMode) return;
     setPendingConfirmation({ action, targetUser });
   };
 
   const confirmPendingAction = async () => {
+    if (demoMode) return;
     if (!pendingConfirmation) return;
     const { action, targetUser } = pendingConfirmation;
     if (rowLoading[targetUser._id]) return;
@@ -353,6 +368,7 @@ export default function AdminUsers() {
   };
 
   const handleToggleChat = async (targetUser) => {
+    if (demoMode) return;
     const newStatus = !targetUser.canAccessChat;
     setRowLoading(prev => ({ ...prev, [targetUser._id]: true }));
     try {
@@ -390,7 +406,8 @@ export default function AdminUsers() {
       return true;
     }
 
-    // Role filters: Show only active users of that role
+    // Pending users may retain the member role while awaiting approval.
+    if (filterRole === 'simpleUser') return (u.status === 'pending' || ['simpleuser', 'pending'].includes(u.role?.toLowerCase())) && u.status !== 'blocked';
     return u.role?.toLowerCase() === filterRole?.toLowerCase() && u.status !== 'blocked';
   });
 
@@ -431,9 +448,10 @@ export default function AdminUsers() {
     const isSelf     = u._id === user?._id;
     const r          = u.role?.toLowerCase();
     const isAdmin    = r === 'admin';
-    const isSimple   = r === 'simpleuser' || r === 'pending';
+    const isSimple   = r === 'simpleuser' || r === 'pending' || u.status === 'pending';
     const isBlocked  = u.status === 'blocked';
     const isLoading  = !!rowLoading[u._id];
+    const isDemoLocked = demoMode;
 
     if (isSelf) return (
       <span className="text-xs italic text-slate-600 cursor-not-allowed">Your account</span>
@@ -441,9 +459,10 @@ export default function AdminUsers() {
 
     if (isBlocked) return (
       <button
-        disabled={isLoading}
+        disabled={isLoading || isDemoLocked}
+        title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
         onClick={() => handleUnblock(u)}
-        className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-xl bg-slate-800 text-emerald-400 border border-emerald-500/20 shadow-lg shadow-emerald-500/5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
+        className={clsx("flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-xl bg-slate-800 text-emerald-400 border border-emerald-500/20 shadow-lg shadow-emerald-500/5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
       >
         <CheckCircle2 className="w-3.5 h-3.5 sm:w-3.5 sm:h-3.5" />
         Restore Access
@@ -453,17 +472,19 @@ export default function AdminUsers() {
     if (isSimple) return (
       <div className="flex flex-wrap gap-1.5 sm:gap-1.5 w-full sm:w-auto">
         <button
-          disabled={isLoading}
+          disabled={isLoading || isDemoLocked}
+          title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => handlePromote(u)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-emerald-400 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
+          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-emerald-400 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
           <ArrowUpCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
-          Promote to Member
+          {u.status === 'pending' ? 'Approve' : 'Promote to Member'}
         </button>
         <button
-          disabled={isLoading}
+          disabled={isLoading || isDemoLocked}
+          title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('block', u)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
+          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
           <XCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
           Block User
@@ -473,9 +494,10 @@ export default function AdminUsers() {
 
     return isAdmin ? (
       <button
-        disabled={isLoading}
+        disabled={isLoading || isDemoLocked}
+        title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
         onClick={() => requestConfirmation('demote-admin', u)}
-        className="flex items-center justify-center gap-1.5 w-full sm:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
+        className={clsx("flex items-center justify-center gap-1.5 w-full sm:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
       >
         <ShieldOff className="w-3.5 h-3.5 shrink-0 sm:w-3.5 sm:h-3.5" />
         Demote Admin
@@ -483,18 +505,19 @@ export default function AdminUsers() {
     ) : (
       <div className="flex flex-wrap gap-1.5 sm:gap-1.5">
         <button
-          disabled={isLoading}
+          disabled={isLoading || isDemoLocked}
+          title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('make-admin', u)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
+          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
           <Shield className="h-3.5 w-3.5 shrink-0 sm:h-3.5 sm:w-3.5" />
           Make Admin
         </button>
         <button
-          disabled={isLoading}
+          disabled={isLoading || isDemoLocked}
+          title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('block', u)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
-          title="Block user"
+          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
           <XCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
           Block User
@@ -506,7 +529,7 @@ export default function AdminUsers() {
   const ChatAccessButton = ({ u }) => {
     const isSelf     = u._id === user?._id;
     const isAdmin    = u.role === 'Admin';
-    const isPending  = u.role === 'Pending';
+    const isPending  = u.role === 'Pending' || u.status === 'pending';
     const isRejected = u.role === 'Rejected';
     const isBlocked  = u.status === 'blocked';
     const isLoading  = !!rowLoading[u._id];
@@ -515,10 +538,10 @@ export default function AdminUsers() {
 
     return (
       <button
-        disabled={isLoading}
+        disabled={isLoading || demoMode}
+        title={demoMode ? 'Disabled in Demo Mode' : (u.canAccessChat ? 'Revoke chat access' : 'Allow chat access')}
         onClick={() => handleToggleChat(u)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5"
-        title={u.canAccessChat ? "Revoke chat access" : "Allow chat access"}
+        className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", demoMode && 'opacity-50 cursor-not-allowed')}
       >
         <MessageSquare className="h-3.5 w-3.5 shrink-0 sm:h-3.5 sm:w-3.5" />
         {u.canAccessChat ? "Revoke Chat" : "Allow Chat"}
@@ -665,6 +688,13 @@ export default function AdminUsers() {
               )}
             </div>
 
+            {demoMode && (
+              <div className="mb-4 flex items-center gap-2.5 bg-amber-500/5 border border-amber-500/20 text-slate-300 rounded-xl px-4 py-3 text-sm">
+                <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+                <p>Demo Mode: User management is read-only to preserve default roles and access for all visitors.</p>
+              </div>
+            )}
+
             {/* Filters & Actions Bar */}
             <div className="bg-slate-900 border border-slate-700/50 p-3 rounded-2xl mb-5 flex flex-col md:flex-row gap-3 items-center">
               <div className="relative flex-1 w-full">
@@ -767,7 +797,7 @@ export default function AdminUsers() {
                               </div>
                             </td>
                             <td className="w-auto px-4 py-2.5">
-                              <div className="flex items-center justify-end gap-2">
+                              <div className="flex items-center justify-end gap-2" title={demoMode ? 'Disabled in Demo Mode' : undefined}>
                                 <ChatAccessButton u={u} />
                                 <ActionButton u={u} />
                               </div>
@@ -823,7 +853,7 @@ export default function AdminUsers() {
                         <StatusBadge status={u.status} role={u.role} />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-1" title={demoMode ? 'Disabled in Demo Mode' : undefined}>
                         <ChatAccessButton u={u} />
                         <ActionButton u={u} />
                       </div>

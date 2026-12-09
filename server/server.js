@@ -23,6 +23,7 @@ const {
   demoVisitorMessageFilter,
   cleanupStaleDemoSandbox,
   ensureDemoUsersReset,
+  markDemoSandboxModified,
 } = require('./services/demoSandbox');
 const {
   TEAM_CHAT_ROOM,
@@ -30,6 +31,13 @@ const {
   ensurePendingChatJoinedAt,
   hasTeamChatAccess
 } = require('./utils/chatAccess');
+
+const DEMO_CHAT_MESSAGE_TTL_MS = 12 * 60 * 1000;
+const removeExpiredDemoChatMessages = () => Message.deleteMany({
+  isDemo: true,
+  isSeeded: { $ne: true },
+  createdAt: { $lt: new Date(Date.now() - DEMO_CHAT_MESSAGE_TTL_MS) },
+});
 
 // Connect to the database
 connectDB();
@@ -171,6 +179,7 @@ io.on('connection', async (socket) => {
 
       if (isDemoUser(sender)) {
         await cleanupStaleDemoSandbox();
+        await removeExpiredDemoChatMessages();
         const visitorMessageCount = await Message.countDocuments(demoVisitorMessageFilter);
         if (visitorMessageCount >= DEMO_VISITOR_MESSAGE_LIMIT) {
           socket.emit('demoMessageLimitReached', {
@@ -187,6 +196,7 @@ io.on('connection', async (socket) => {
         name: sender.name,
         text: data.text.trim()
       });
+      if (isDemoUser(sender)) await markDemoSandboxModified(sender);
 
       await emitToEligibleChatSockets('receiveMessage', {
         _id: newMessage._id,
@@ -196,6 +206,14 @@ io.on('connection', async (socket) => {
         role: sender?.role || '',
         status: sender?.status,
         text: newMessage.text,
+        content: newMessage.text,
+        senderId: sender._id.toString(),
+        senderName: sender.name,
+        senderRole: sender.role || '',
+        isDemo: isDemoUser(sender),
+        isSeeded: false,
+        clientMessageId: newMessage.clientMessageId || '',
+        createdAt: newMessage.createdAt,
         timestamp: newMessage.createdAt
       }, newMessage.createdAt, undefined, getTeamChatRoom(sender));
     } catch (error) {
@@ -207,8 +225,9 @@ io.on('connection', async (socket) => {
     try {
       const sender = await getCurrentChatUser(socket);
       if (!sender) return;
+      if (isDemoUser(sender)) await cleanupStaleDemoSandbox();
 
-      const message = await Message.findOne({ _id: messageId, isDemo: sender.isDemo === true || sender.email?.endsWith('@demo.com') });
+      const message = await Message.findOne({ _id: messageId, ...getDemoDataFilter(sender) });
       const isAdmin = sender.role?.toLowerCase() === 'admin';
       const joinedAt = sender.chatJoinedAt;
       const isInVisibleHistory = isAdmin || !joinedAt || message?.createdAt >= joinedAt;
@@ -221,6 +240,7 @@ io.on('connection', async (socket) => {
           _id: messageId,
           ...getDemoDataFilter(sender),
         });
+        if (isDemoUser(sender)) await markDemoSandboxModified(sender);
         await emitToEligibleChatSockets('messageDeleted', messageId, new Date(), undefined, getTeamChatRoom(sender));
       }
     } catch (error) {
@@ -285,32 +305,121 @@ app.use('/api/chat', require('./routes/chatRoutes'));
 // Simple message fetch API strictly for chat initialization
 app.get('/api/messages', protect, teamChatAccess, async (req, res) => {
   try {
-    if (isDemoUser(req.user)) {
-      await ensureDemoUsersReset();
-      await Message.deleteMany({
-        isDemo: true,
-        isSeeded: { $ne: true },
-        createdAt: { $lt: new Date(Date.now() - 10 * 60 * 1000) },
-      });
+    const isDemo = isDemoUser(req.user);
+    if (isDemo) {
+      await cleanupStaleDemoSandbox();
+      await removeExpiredDemoChatMessages();
     }
-    // Limits payload conservatively
-    const query = { isDemo: isDemoUser(req.user) ? true : { $ne: true } };
-    if (req.user.role?.toLowerCase() !== 'admin' && req.user.chatJoinedAt) {
+    const demoUserIds = !isDemo
+      ? await User.find({ $or: [{ isDemo: true }, { email: /@demo\.com$/i }] }).distinct('_id')
+      : [];
+    // Limits payload conservatively; for real users match both isDemo: false and legacy docs missing isDemo.
+    const query = isDemo
+      ? { isDemo: true }
+      : {
+          isDemo: { $ne: true },
+          ...(demoUserIds.length ? { user: { $nin: demoUserIds } } : {}),
+        };
+    if (!isDemo && req.user.role?.toLowerCase() !== 'admin' && req.user.chatJoinedAt) {
       query.createdAt = { $gte: req.user.chatJoinedAt };
     }
-    const messages = await Message.find(query).populate('user', 'profilePhotoUrl role status').sort({ createdAt: -1 }).limit(100);
-    res.status(200).json(messages.reverse().map((message) => ({
-      _id: message._id,
-      user: message.user?._id || message.user,
-      name: message.name,
-      profilePhotoUrl: message.user?.profilePhotoUrl || '',
-      role: message.user?.role || '',
-      status: message.user?.status,
-      text: message.text,
-      createdAt: message.createdAt,
-    })));
+    const messages = await Message.find(query)
+      .populate('user', 'profilePhotoUrl role status isDemo email')
+      .sort({ createdAt: -1 })
+      .limit(100);
+    const filteredMessages = isDemo
+      ? messages
+      : messages.filter((message) => !isDemoUser(message.user));
+    res.status(200).json(filteredMessages.reverse().map((message) => {
+      const senderId = (message.user?._id || message.user || '').toString();
+      return {
+        _id: message._id,
+        user: message.user?._id || message.user || null,
+        name: message.name,
+        profilePhotoUrl: message.user?.profilePhotoUrl || '',
+        role: message.user?.role || '',
+        status: message.user?.status,
+        senderId,
+        senderName: message.name,
+        senderRole: message.user?.role || '',
+        text: message.text,
+        content: message.text,
+        isDemo: message.isDemo === true,
+        isSeeded: message.isSeeded === true,
+        clientMessageId: message.clientMessageId || '',
+        createdAt: message.createdAt,
+        timestamp: message.createdAt,
+      };
+    }));
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+app.post('/api/messages', protect, teamChatAccess, async (req, res) => {
+  try {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ message: 'Message text is required.' });
+    const demo = isDemoUser(req.user);
+    if (demo) {
+      await cleanupStaleDemoSandbox();
+      await removeExpiredDemoChatMessages();
+      if (req.body?.clientMessageId) {
+        const existing = await Message.findOne({ isDemo: true, clientMessageId: req.body.clientMessageId });
+        if (existing) return res.status(200).json({
+          _id: existing._id,
+          clientMessageId: existing.clientMessageId,
+          senderId: existing.user.toString(),
+          senderName: existing.name,
+          senderRole: req.user.role || '',
+          user: existing.user,
+          name: existing.name,
+          role: req.user.role || '',
+          text: existing.text,
+          content: existing.text,
+          isDemo: true,
+          isSeeded: existing.isSeeded === true,
+          createdAt: existing.createdAt,
+          timestamp: existing.createdAt,
+        });
+      }
+      const visitorMessageCount = await Message.countDocuments(demoVisitorMessageFilter);
+      if (visitorMessageCount >= DEMO_VISITOR_MESSAGE_LIMIT) {
+        return res.status(429).json({ message: `Demo workspaces allow up to ${DEMO_VISITOR_MESSAGE_LIMIT} visitor-created chat messages at a time.` });
+      }
+    }
+
+    const created = await Message.create({
+      user: req.user._id,
+      name: req.user.name,
+      text,
+      isDemo: demo,
+      isSeeded: false,
+      clientMessageId: demo ? (req.body.clientMessageId || '') : '',
+    });
+    if (demo) await markDemoSandboxModified(req.user);
+    const payload = {
+      _id: created._id,
+      clientMessageId: created.clientMessageId,
+      senderId: req.user._id.toString(),
+      senderName: req.user.name,
+      senderRole: req.user.role || '',
+      user: req.user._id,
+      name: req.user.name,
+      profilePhotoUrl: req.user.profilePhotoUrl || '',
+      role: req.user.role || '',
+      status: req.user.status,
+      text: created.text,
+      content: created.text,
+      isDemo: demo,
+      isSeeded: false,
+      createdAt: created.createdAt,
+      timestamp: created.createdAt,
+    };
+    await emitToEligibleChatSockets('receiveMessage', payload, created.createdAt, undefined, getTeamChatRoom(req.user));
+    return res.status(201).json(payload);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
 });
 

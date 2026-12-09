@@ -15,6 +15,7 @@ import RoleBadge from '../components/RoleBadge';
 import { useAppData } from '../context/AppDataContext';
 import { SiGmail } from 'react-icons/si';
 import { FaGithub, FaLinkedin } from 'react-icons/fa';
+import { readDemoData } from '../utils/demoSession';
 
 let cachedInboxForUserId = null;
 let cachedAdminInbox = null;
@@ -63,6 +64,17 @@ export default function ContactUs({ supportInboxOnly = false }) {
     cachedInboxForUserId = user?._id;
     cachedAdminInbox = null;
   }
+  const localDemoTickets = user?.isDemo && supportInboxOnly
+    ? (readDemoData()?.supportTickets || [])
+    : null;
+  if (localDemoTickets) {
+    cachedAdminInbox = {
+      messages: localDemoTickets,
+      pages: 1,
+      total: localDemoTickets.length,
+      unreadCount: localDemoTickets.filter(ticket => !ticket.isRead).length,
+    };
+  }
 
   // Form State
   const [fullName, setFullName] = useState(user?.name || '');
@@ -106,6 +118,22 @@ export default function ContactUs({ supportInboxOnly = false }) {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [messageToDelete, setMessageToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const resetDemoInbox = () => {
+      if (!user?.isDemo || !supportInboxOnly || !isAdmin) return;
+      const tickets = readDemoData()?.supportTickets || [];
+      cachedAdminInbox = { messages: tickets, pages: 1, total: tickets.length, unreadCount: tickets.filter(ticket => !ticket.isRead).length };
+      setAdminMessages(tickets);
+      setTotalPages(1);
+      setTotalMessages(tickets.length);
+      setUnreadMessagesCount(tickets.filter(ticket => !ticket.isRead).length);
+      setSelectedMessage(null);
+      setMessageToDelete(null);
+    };
+    window.addEventListener('demoSandboxReset', resetDemoInbox);
+    return () => window.removeEventListener('demoSandboxReset', resetDemoInbox);
+  }, [user?.isDemo, isAdmin, supportInboxOnly]);
 
   useEffect(() => {
     if (user) {
@@ -642,7 +670,6 @@ export default function ContactUs({ supportInboxOnly = false }) {
                     {selectedMessage.message}
                   </div>
                 </div>
-
               </div>
 
               {/* Modal Footer / Actions */}

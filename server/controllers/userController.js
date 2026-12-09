@@ -3,8 +3,22 @@ const { syncChatSocketAccess } = require('../utils/chatAccess');
 const User = require('../models/User');
 const cloudinary = require('../config/cloudinary');
 const { isDemoUser, getDemoDataFilter, getDemoUserFilter } = require('../utils/demoData');
-const { cleanupStaleDemoSandbox, resetExpiredDemoUsers } = require('../services/demoSandbox');
+const { cleanupStaleDemoSandbox, markDemoSandboxModified } = require('../services/demoSandbox');
 const DEMO_PROFILE_LOCK_MESSAGE = 'Profile details and password cannot be modified in Live Demo Mode.';
+const DEMO_USER_MANAGEMENT_LOCK_MESSAGE = 'User management changes are disabled in Demo Mode';
+
+const rejectDemoUserManagement = async (req, res) => {
+  if (isDemoUser(req.user)) {
+    res.status(403).json({ message: DEMO_USER_MANAGEMENT_LOCK_MESSAGE });
+    return true;
+  }
+  const target = await User.findById(req.params.id).select('email isDemo').lean();
+  if (isDemoUser(target)) {
+    res.status(403).json({ message: DEMO_USER_MANAGEMENT_LOCK_MESSAGE });
+    return true;
+  }
+  return false;
+};
 
 const hasValidImageSignature = (file) => {
   const bytes = file.buffer;
@@ -33,6 +47,8 @@ const deleteCloudinaryPhoto = async (publicId) => {
     console.error('[profile-photo] Previous Cloudinary image cleanup failed:', error.message);
   }
 };
+
+const demoSupportFilter = (user) => isDemoUser(user) ? { isDemo: true } : { isDemo: { $ne: true } };
 
 // @desc    Upload or replace the authenticated user's profile photo
 // @route   POST /api/user/profile-photo
@@ -189,10 +205,7 @@ const updatePassword = async (req, res) => {
 // @access  Admin
 const getAllUsers = async (req, res) => {
   try {
-    await resetExpiredDemoUsers();
-    if (isDemoUser(req.user)) {
-      await cleanupStaleDemoSandbox();
-    }
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     if (req.query.assignable === 'true' || req.query.role === 'member') {
       const users = await userService.getAssignableUsers(getDemoUserFilter(req.user));
       return res.json(users);
@@ -209,10 +222,7 @@ const getAllUsers = async (req, res) => {
 // @access  Private
 const getAssignableUsers = async (req, res) => {
   try {
-    await resetExpiredDemoUsers();
-    if (isDemoUser(req.user)) {
-      await cleanupStaleDemoSandbox();
-    }
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const users = await userService.getAssignableUsers(getDemoUserFilter(req.user));
     res.json(users);
   } catch (error) {
@@ -225,14 +235,20 @@ const getAssignableUsers = async (req, res) => {
 // @access  Private/Admin
 const updateUserRole = async (req, res) => {
   try {
+    if (await rejectDemoUserManagement(req, res)) return;
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const { role } = req.body;
 
     if (!['Admin', 'Member', 'Pending'].includes(role)) {
       return res.status(400).json({ message: 'Invalid role. Must be "Admin", "Member" or "Pending".' });
     }
 
-    // Prevent admin from demoting themselves
-    if (req.params.id === req.user._id.toString() && role === 'Member') {
+    // Demo admins must remain able to reset the workspace and log back in.
+    if (
+      req.params.id === req.user._id.toString()
+      && req.user.role?.toLowerCase() === 'admin'
+      && role !== 'Admin'
+    ) {
       return res.status(400).json({ message: 'You cannot remove your own admin role.' });
     }
 
@@ -243,6 +259,7 @@ const updateUserRole = async (req, res) => {
     }
 
     await syncChatSocketAccess(req.app.get('io'), updated);
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     res.json({ 
       _id: updated._id, 
@@ -262,6 +279,7 @@ const updateUserRole = async (req, res) => {
 // @access  Private
 const submitContactMessage = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const { name, email, queryType, subject, message } = req.body;
     const senderName = (typeof name === 'string' && name.trim()) || req.user.name;
     const senderEmail = (typeof email === 'string' && email.trim()) || req.user.email;
@@ -285,6 +303,7 @@ const submitContactMessage = async (req, res) => {
       safeMessage,
       isDemoUser(req.user)
     );
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     // Create notifications for Admins (excluding the sender if they are an admin)
     const User = require('../models/User');
@@ -354,10 +373,11 @@ const submitContactMessage = async (req, res) => {
 // @access  Private/Admin
 const getContactMessageById = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid message ID' });
     }
-    const scope = getDemoDataFilter(req.user);
+    const scope = demoSupportFilter(req.user);
     const message = await userService.getContactMessageById(req.params.id, scope);
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
     res.status(200).json({ success: true, data: message });
@@ -371,13 +391,14 @@ const getContactMessageById = async (req, res) => {
 // @access  Private/Admin
 const getContactMessages = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const page = parseInt(req.query.page, 10) || 1;
     const limit = parseInt(req.query.limit, 10) || 5;
     const search = req.query.search || '';
     const queryType = req.query.queryType;
     const statusFilter = req.query.status;
 
-    let filter = { ...getDemoDataFilter(req.user) };
+    let filter = { ...demoSupportFilter(req.user) };
     if (queryType && queryType !== 'All') {
       filter.queryType = queryType;
     }
@@ -388,7 +409,7 @@ const getContactMessages = async (req, res) => {
       else if (statusFilter === 'Pending') filter.status = 'pending';
     }
 
-    const data = await userService.getContactMessages(filter, page, limit, search);
+    const data = await userService.getContactMessages(filter, page, limit, search, demoSupportFilter(req.user));
     res.status(200).json({
       success: true,
       ...data
@@ -403,9 +424,11 @@ const getContactMessages = async (req, res) => {
 // @access  Private/Admin
 const markContactMessageRead = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const isRead = typeof req.body?.isRead === 'boolean' ? req.body.isRead : true;
-    const message = await userService.markContactMessageRead(req.params.id, isRead, getDemoDataFilter(req.user));
+    const message = await userService.markContactMessageRead(req.params.id, isRead, demoSupportFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     res.status(200).json({ success: true, data: message });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -417,9 +440,11 @@ const markContactMessageRead = async (req, res) => {
 // @access  Private/Admin
 const markContactMessageResolved = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const { status } = req.body;
-    const message = await userService.markContactMessageResolved(req.params.id, status || 'resolved', getDemoDataFilter(req.user));
+    const message = await userService.markContactMessageResolved(req.params.id, status || 'resolved', demoSupportFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     res.status(200).json({ success: true, data: message });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -431,11 +456,32 @@ const markContactMessageResolved = async (req, res) => {
 // @access  Private/Admin
 const deleteContactMessage = async (req, res) => {
   try {
-    const message = await userService.deleteContactMessage(req.params.id, getDemoDataFilter(req.user));
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
+    const message = await userService.deleteContactMessage(req.params.id, demoSupportFilter(req.user));
     if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     res.status(200).json({ success: true, message: 'Support message deleted successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const replyToContactMessage = async (req, res) => {
+  try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
+    const reply = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!reply) return res.status(400).json({ success: false, message: 'Reply cannot be empty.' });
+    const ContactMessage = require('../models/ContactMessage');
+    const updated = await ContactMessage.findOneAndUpdate(
+      { _id: req.params.id, ...demoSupportFilter(req.user) },
+      { $push: { replies: { sender: req.user._id, name: req.user.name, role: req.user.role, message: reply, createdAt: new Date() } } },
+      { new: true }
+    ).populate('sender', 'name email role status profilePhotoUrl');
+    if (!updated) return res.status(404).json({ success: false, message: 'Support message not found.' });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
+    return res.status(200).json({ success: true, data: updated });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -444,6 +490,8 @@ const deleteContactMessage = async (req, res) => {
 // @access  Private/Admin
 const updateUserChatAccess = async (req, res) => {
   try {
+    if (await rejectDemoUserManagement(req, res)) return;
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const { canAccessChat } = req.body;
 
     const updated = await userService.updateUserChatAccess(req.params.id, canAccessChat, getDemoUserFilter(req.user));
@@ -453,6 +501,7 @@ const updateUserChatAccess = async (req, res) => {
     }
 
     await syncChatSocketAccess(req.app.get('io'), updated);
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     res.json({ _id: updated._id, name: updated.name, email: updated.email, role: updated.role, canAccessChat: updated.canAccessChat });
   } catch (error) {
@@ -473,5 +522,6 @@ module.exports = {
   getContactMessages,
   markContactMessageRead,
   markContactMessageResolved,
-  deleteContactMessage
+  deleteContactMessage,
+  replyToContactMessage
 };

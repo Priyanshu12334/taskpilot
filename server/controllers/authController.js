@@ -62,6 +62,7 @@ const registerUser = async (req, res) => {
       email,
       password,
       status: 'pending',
+      isApproved: false,
     });
 
     if (user) {
@@ -128,8 +129,10 @@ const loginUser = async (req, res) => {
         email: user.email,
         role: effectiveRole,
         status: user.status,
+        isApproved: user.isApproved,
         canAccessChat: user.canAccessChat,
         isDemo: user.isDemo === true,
+        isDefaultDemo: user.isDefaultDemo === true,
         chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
         token: generateToken(user._id),
@@ -166,6 +169,7 @@ const getUserProfile = async (req, res) => {
         status: user.status,
         canAccessChat: user.canAccessChat,
         isDemo: user.isDemo === true,
+        isDefaultDemo: user.isDefaultDemo === true,
         chatJoinedAt: user.chatJoinedAt,
         profilePhotoUrl: user.profilePhotoUrl,
       });

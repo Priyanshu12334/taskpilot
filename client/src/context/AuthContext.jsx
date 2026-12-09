@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import api, { isColdStartError } from '../services/api';
+import { socket } from '../socket';
+import { ensureDemoDataFresh } from '../utils/demoSession';
+import { useQueryClient } from '@tanstack/react-query';
 
 const AuthContext = createContext();
 
@@ -7,6 +10,7 @@ export const useAuth = () => useContext(AuthContext);
 
 const readCachedUser = () => {
   if (typeof window === 'undefined') return null;
+  ensureDemoDataFresh();
   const storedUser = localStorage.getItem('userInfo');
   if (!storedUser) return null;
 
@@ -24,6 +28,7 @@ const readCachedUser = () => {
 };
 
 export const AuthProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(() => readCachedUser());
   const [isAuthConfirmed, setIsAuthConfirmed] = useState(false);
   const isAuthenticated = Boolean(user?.token);
@@ -42,6 +47,31 @@ export const AuthProvider = ({ children }) => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!user?.isDemo) return undefined;
+    const handleDemoSandboxReset = () => {
+      const refreshed = JSON.parse(localStorage.getItem('userInfo') || 'null');
+      if (refreshed?.isDemo) setUser(refreshed);
+      queryClient.clear();
+    };
+    window.addEventListener('demoSandboxReset', handleDemoSandboxReset);
+    const checkDemoReset = () => {
+      let deadline;
+      try { deadline = JSON.parse(localStorage.getItem('taskpilotDemoData') || '{}').demoResetDeadline; } catch { deadline = null; }
+      if (deadline && Date.now() > deadline) {
+        ensureDemoDataFresh();
+      }
+    };
+    const timer = window.setInterval(checkDemoReset, 30000);
+    window.addEventListener('focus', checkDemoReset);
+    checkDemoReset();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkDemoReset);
+      window.removeEventListener('demoSandboxReset', handleDemoSandboxReset);
+    };
+  }, [queryClient, user?._id, user?.isDemo]);
 
   const refreshProfile = useCallback(async () => {
     const storedUser = localStorage.getItem('userInfo');
@@ -156,6 +186,7 @@ export const AuthProvider = ({ children }) => {
       setUser(response.data);
       setIsAuthConfirmed(true);
       localStorage.setItem('userInfo', JSON.stringify(response.data));
+      if (socket.connected) socket.disconnect();
       return { success: true };
     } catch (error) {
       return {
@@ -165,11 +196,35 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const startDemoSession = useCallback((demoUser) => {
+    localStorage.setItem('userInfo', JSON.stringify(demoUser));
+    setUser(demoUser);
+    setIsAuthConfirmed(true);
+    let attempts = 0;
+    const syncDemo = async () => {
+      if (!isMountedRef.current) return;
+      try {
+        const response = await api.post('/auth/demo', { role: demoUser.role }, { skipRetry: true, demoBackend: true, timeout: 15000 });
+        const realUser = { ...response.data, isDemo: true };
+        const current = JSON.parse(localStorage.getItem('userInfo') || '{}');
+        if (current.token !== 'demo-local-token') return;
+        localStorage.setItem('userInfo', JSON.stringify(realUser));
+        setUser(realUser);
+        setIsAuthConfirmed(true);
+      } catch {
+        attempts += 1;
+        window.setTimeout(syncDemo, Math.min(30000, 1500 * (2 ** Math.min(attempts, 4))));
+      }
+    };
+    window.setTimeout(syncDemo, 0);
+  }, []);
+
   const logout = () => {
     if (coldStartRetryTimerRef.current) {
       clearTimeout(coldStartRetryTimerRef.current);
       coldStartRetryTimerRef.current = null;
     }
+    socket.disconnect();
     setUser(null);
     setIsAuthConfirmed(false);
     localStorage.removeItem('userInfo');
@@ -183,7 +238,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, isInitialLoading, isAuthConfirmed, isAuthenticated, updateUserData, refreshProfile }}>
+    <AuthContext.Provider value={{ user, setUser, login, startDemoSession, logout, isInitialLoading, isAuthConfirmed, isAuthenticated, updateUserData, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

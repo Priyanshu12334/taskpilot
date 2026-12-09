@@ -1,10 +1,7 @@
 const DEMO_EMAILS = [
   'admin@demo.com',
   'member@demo.com',
-  'rohan@demo.com',
-  'ananya@demo.com',
-  'rohit@demo.com',
-  'priya@demo.com'
+  'rohit@demo.com'
 ];
 const isDemoEmail = (email) => typeof email === 'string' && /@demo\.com$/i.test(email);
 const isDemoUser = (user) => Boolean(user?.isDemo === true || isDemoEmail(user?.email));

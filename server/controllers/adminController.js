@@ -1,13 +1,29 @@
 const User = require('../models/User');
 const { recordChatJoinedAt, syncChatSocketAccess } = require('../utils/chatAccess');
 const { getDemoUserFilter, isDemoUser } = require('../utils/demoData');
-const { cleanupStaleDemoSandbox } = require('../services/demoSandbox');
+const { cleanupStaleDemoSandbox, markDemoSandboxModified } = require('../services/demoSandbox');
+const DEMO_USER_MANAGEMENT_LOCK_MESSAGE = 'User management changes are disabled in Demo Mode';
+
+const rejectDemoUserManagement = async (req, res) => {
+  if (isDemoUser(req.user)) {
+    res.status(403).json({ message: DEMO_USER_MANAGEMENT_LOCK_MESSAGE });
+    return true;
+  }
+  const target = await User.findById(req.params.id).select('email isDemo').lean();
+  if (isDemoUser(target)) {
+    res.status(403).json({ message: DEMO_USER_MANAGEMENT_LOCK_MESSAGE });
+    return true;
+  }
+  return false;
+};
 
 // @desc    Promote a user to member (Full Access)
 // @route   PUT /api/admin/promote-user/:id
 // @access  Private/Admin
 const promoteUser = async (req, res) => {
   try {
+    if (await rejectDemoUserManagement(req, res)) return;
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
@@ -22,9 +38,11 @@ const promoteUser = async (req, res) => {
 
     user.role = 'member';
     user.status = 'active'; // Ensure they are active if they were rejected/blocked
+    user.isApproved = true;
     user.canAccessChat = true;
     recordChatJoinedAt(user);
     await user.save();
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     await syncChatSocketAccess(req.app.get('io'), user);
 
     res.json({
@@ -46,6 +64,8 @@ const promoteUser = async (req, res) => {
 // @access  Private/Admin
 const blockUser = async (req, res) => {
   try {
+    if (await rejectDemoUserManagement(req, res)) return;
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
@@ -53,11 +73,14 @@ const blockUser = async (req, res) => {
     }
 
     if (user.role?.toLowerCase() === 'admin') {
+      if (user._id.equals(req.user._id)) return res.status(400).json({ message: 'You cannot block your own administrator account.' });
       return res.status(400).json({ message: 'Cannot block an administrator.' });
     }
 
     user.status = 'blocked';
+    user.isApproved = false;
     await user.save();
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     res.json({
       _id: user._id,
@@ -77,6 +100,8 @@ const blockUser = async (req, res) => {
 // @access  Private/Admin
 const unblockUser = async (req, res) => {
   try {
+    if (await rejectDemoUserManagement(req, res)) return;
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const user = await User.findOne({ _id: req.params.id, ...getDemoUserFilter(req.user) });
 
     if (!user) {
@@ -84,7 +109,9 @@ const unblockUser = async (req, res) => {
     }
 
     user.status = 'active';
+    user.isApproved = ['admin', 'member'].includes(user.role?.toLowerCase());
     await user.save();
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     res.json({
       _id: user._id,
@@ -108,14 +135,14 @@ const getAdminStats = async (req, res) => {
     const scope = getDemoUserFilter(req.user);
     const totalUsers   = await User.countDocuments(scope);
     const blockedUsers = await User.countDocuments({ ...scope, status: 'blocked' });
-    const simpleUsers  = await User.countDocuments({ 
-      role: { $in: ['simpleUser', 'Pending'] }, ...scope
+    const simpleUsers  = await User.countDocuments({
+      $and: [scope, { $or: [{ status: 'pending' }, { role: { $in: ['simpleUser', 'Pending'] } }] }],
     });
-    const members      = await User.countDocuments({ 
-      role: { $in: ['member', 'Member'] }, ...scope
+    const members      = await User.countDocuments({
+      role: { $in: ['member', 'Member'] }, status: 'active', isApproved: { $ne: false }, ...scope
     });
-    const admins       = await User.countDocuments({ 
-      role: { $in: ['admin', 'Admin'] }, ...scope
+    const admins       = await User.countDocuments({
+      role: { $in: ['admin', 'Admin'] }, status: 'active', isApproved: { $ne: false }, ...scope
     });
 
     res.json({

@@ -213,8 +213,9 @@ export default function Settings() {
               Maintain your professional profile and security credentials.
             </p>
             {isDemoAccount && (
-              <div role="status" className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-xs font-medium text-slate-300 sm:text-sm">
-                Account name, email, and password are locked in Demo Mode.
+              <div role="status" className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs font-medium text-slate-300 sm:text-sm">
+                <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>Account name, email, and password are locked in Demo Mode.</span>
               </div>
             )}
           </header>

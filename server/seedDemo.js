@@ -5,7 +5,8 @@ const Task = require('./models/Task');
 const Message = require('./models/Message');
 const Chat = require('./models/Chat');
 const ContactMessage = require('./models/ContactMessage');
-const { restoreSeededDemoTasksAndMessages } = require('./services/demoSeedData');
+const { DEMO_SEED_VERSION, restoreSeededDemoTasksAndMessages } = require('./services/demoSeedData');
+const { restoreSeededDemoSupportTickets } = require('./services/demoSupportSeedData');
 
 dotenv.config();
 
@@ -13,13 +14,8 @@ const DEMO_PASSWORD = 'Demo@1234';
 const userData = [
   ['Demo Admin', 'admin@demo.com', 'admin', 'active', true],
   ['Demo Member', 'member@demo.com', 'member', 'active', true],
-  ['Rohan Sharma', 'rohan@demo.com', 'member', 'active', true],
-  ['Ananya Verma', 'ananya@demo.com', 'member', 'active', true],
   ['Rohit Sharma', 'rohit@demo.com', 'simpleUser', 'pending', false],
-  ['Priya Verma', 'priya@demo.com', 'simpleUser', 'pending', false],
 ];
-
-const daysFromNow = (days) => new Date(Date.now() + days * 86400000);
 
 async function seedDemo() {
   try {
@@ -35,12 +31,20 @@ async function seedDemo() {
       user.password = DEMO_PASSWORD;
       user.role = role;
       user.status = status;
+      user.isApproved = status === 'active';
       user.isDemo = true;
+      user.isDefaultDemo = true;
       user.canAccessChat = canAccessChat;
+      if (email === 'admin@demo.com') user.demoSeedVersion = DEMO_SEED_VERSION;
       user.purpose = '';
       await user.save();
       demoUsers.push(user);
     }
+
+    await User.updateMany(
+      { isDemo: true, email: { $nin: userData.map(([, email]) => email) } },
+      { $set: { isDefaultDemo: false } }
+    );
 
     // Reset only explicitly tagged demo records. Real records are never touched.
     await Promise.all([
@@ -49,30 +53,10 @@ async function seedDemo() {
       Chat.deleteMany({ isDemo: true }),
       ContactMessage.deleteMany({ isDemo: true }),
     ]);
+    await User.deleteMany({ isDemo: true, isDefaultDemo: { $ne: true } });
 
-    const member = demoUsers.find((user) => user.email === 'member@demo.com');
-    const rohit = demoUsers.find((user) => user.email === 'rohit@demo.com');
-    const priya = demoUsers.find((user) => user.email === 'priya@demo.com');
     await restoreSeededDemoTasksAndMessages();
-
-    const supportTickets = [
-      [member, 'Technical Issue', 'Task filters on mobile', 'Could we keep the selected status filter when returning from a task detail view?'],
-      [rohit, 'Feedback', 'Team workload overview', 'A quick view of completed versus active work helps us plan handoffs. The new workload panel is useful.'],
-      [priya, 'General Query', 'Demo workspace data', 'Can the demo workspace include a few sample support requests for onboarding walkthroughs?'],
-    ];
-    await ContactMessage.insertMany(supportTickets.map(([sender, queryType, subject, message], index) => ({
-      isDemo: true,
-      sender: sender._id,
-      name: sender.name,
-      email: sender.email,
-      role: sender.role,
-      queryType,
-      subject,
-      message,
-      isRead: index === 1,
-      status: index === 1 ? 'resolved' : 'pending',
-      createdAt: daysFromNow(-index),
-    })));
+    await restoreSeededDemoSupportTickets();
 
     console.log('Demo workspace seeded. Demo users use password Demo@1234.');
   } catch (error) {

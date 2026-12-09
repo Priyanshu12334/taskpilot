@@ -9,6 +9,15 @@ import { useAuth } from '../context/AuthContext';
 const USERS_PER_PAGE = 10;
 const CACHE_STALE_TIME_MS = 60_000;
 const FILTERS = ['All', 'Admin', 'Member'];
+const isActiveApprovedTeamMember = (member) => {
+  const role = member?.role?.toLowerCase();
+  const status = member?.status?.toLowerCase();
+  return ['admin', 'member'].includes(role)
+    && status !== 'pending'
+    && status !== 'blocked'
+    && member?.isApproved !== false
+    && member?.isBlocked !== true;
+};
 let cachedForUserId = null;
 let cachedMembers = null;
 let cachedMembersAt = 0;
@@ -123,10 +132,10 @@ export default function Team() {
           throw new Error('Invalid team response');
         }
         if (cachedForUserId === requestUserId) {
-          cachedMembers = response.data;
+          cachedMembers = response.data.filter(isActiveApprovedTeamMember);
           cachedMembersAt = Date.now();
         }
-        if (isMounted) setMembers(response.data);
+        if (isMounted) setMembers(response.data.filter(isActiveApprovedTeamMember));
       } catch (error) {
         if (isMounted && cachedMembers === null) {
           console.error('Failed to load team members:', error);
@@ -150,6 +159,7 @@ export default function Team() {
   const filteredMembers = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
     return members.filter((member) => {
+      if (!isActiveApprovedTeamMember(member)) return false;
       const matchesName = member.name?.toLowerCase().includes(normalizedSearch);
       const matchesRole = activeFilter === 'All'
         || member.role?.toLowerCase() === activeFilter.toLowerCase();

@@ -9,7 +9,7 @@ const {
   DEMO_VISITOR_TASK_LIMIT,
   demoVisitorTaskFilter,
   cleanupStaleDemoSandbox,
-  ensureDemoUsersReset,
+  markDemoSandboxModified,
 } = require('../services/demoSandbox');
 
 const normalizeAssigneeIds = (assignedTo) => {
@@ -40,7 +40,7 @@ const getWorkspaceTaskFilter = async (user) => {
 const buildAssigneeSnapshot = async (assigneeIds) => {
   if (!assigneeIds.length) return [];
   const assignedUsers = await User.find({ _id: { $in: assigneeIds } })
-    .select('_id name profilePhotoUrl role status')
+      .select('_id name profilePhotoUrl role status isApproved')
     .lean();
   const usersById = new Map(assignedUsers.map(assignedUser => [assignedUser._id.toString(), assignedUser]));
   return assigneeIds
@@ -186,6 +186,7 @@ const createTask = async (req, res) => {
         timestamp: new Date() 
       }]
     });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
@@ -219,7 +220,6 @@ const createTask = async (req, res) => {
 const getTasks = async (req, res) => {
   try {
     if (isDemoUser(req.user)) {
-      await ensureDemoUsersReset();
       await cleanupStaleDemoSandbox();
     }
     const { page = 1, limit = 5, search = '', status = 'All', sort = 'latest' } = req.query;
@@ -283,6 +283,25 @@ const getTasks = async (req, res) => {
         { title: { $regex: search, $options: 'i' } },
         { description: { $regex: search, $options: 'i' } }
       ] };
+
+      // Also match tasks assigned to users whose name/email contains the search term
+      try {
+        const assigneeUsers = await User.find({
+          role: { $in: ['admin', 'member', 'Admin', 'Member'] },
+          status: { $ne: 'blocked' },
+          ...getDemoUserFilter(req.user),
+          $or: [
+            { name: { $regex: search, $options: 'i' } },
+            { email: { $regex: search, $options: 'i' } }
+          ]
+        }).select('_id').lean();
+        if (assigneeUsers.length > 0) {
+          const assigneeIds = assigneeUsers.map(u => u._id);
+          searchQuery.$or.push({ assignedTo: { $in: assigneeIds } });
+        }
+      } catch {
+        // Ignore assignee lookup errors; title/description search still works
+      }
 
       if (query.$or) {
         query.$and = [
@@ -367,7 +386,6 @@ const getTasks = async (req, res) => {
 const getTeamAnalytics = async (req, res) => {
   try {
     if (isDemoUser(req.user)) {
-      await ensureDemoUsersReset();
       await cleanupStaleDemoSandbox();
     }
     const today = new Date();
@@ -378,8 +396,9 @@ const getTeamAnalytics = async (req, res) => {
       User.find({
         role: { $regex: /^(admin|member)$/i },
         status: 'active',
+        isApproved: { $ne: false },
         ...getDemoUserFilter(req.user)
-      }).select('_id name email isDemo profilePhotoUrl role status').lean()
+      }).select('_id name email isDemo profilePhotoUrl role status isApproved').lean()
     ]);
 
     console.info('[taskAnalytics] Loaded workspace data', {
@@ -449,6 +468,7 @@ const getTeamAnalytics = async (req, res) => {
 // @access  Private
 const updateTask = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const task = await Task.findOne({ _id: req.params.id, ...getDemoDataFilter(req.user) });
 
     if (!task) {
@@ -551,6 +571,7 @@ const updateTask = async (req, res) => {
 
     // Save and re-populate so frontend gets full user object back
     await task.save();
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     const updatedTask = await taskService.findTaskById(task._id);
 
     await clearUserTaskCache(req.user._id);
@@ -576,6 +597,7 @@ const updateTask = async (req, res) => {
 // @access  Private
 const deleteTask = async (req, res) => {
   try {
+    if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
     const task = await Task.findOne({ _id: req.params.id, ...getDemoDataFilter(req.user) });
 
     if (!task) {
@@ -587,6 +609,7 @@ const deleteTask = async (req, res) => {
     }
 
     await Task.deleteOne({ _id: task._id, ...getDemoDataFilter(req.user) });
+    if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
     req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
     
     await clearUserTaskCache(req.user._id);
@@ -607,14 +630,10 @@ const deleteTask = async (req, res) => {
 const getWeeklyActivity = async (req, res) => {
   try {
     if (isDemoUser(req.user)) await cleanupStaleDemoSandbox();
-    const role = req.user.role?.toLowerCase();
-    const query = { ...await getWorkspaceTaskFilter(req.user) };
-    const isAdmin = role === 'admin';
-
-    if (!isAdmin) {
-      // Members/SimpleUsers show tasks assigned to them only
-      query.assignedTo = req.user._id;
-    }
+    const query = {
+      ...await getWorkspaceTaskFilter(req.user),
+      assignedTo: req.user._id,
+    };
 
     const tasks = await taskService.getWeeklyActivity(query);
 

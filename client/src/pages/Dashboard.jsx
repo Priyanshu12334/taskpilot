@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, Plus, Edit2, Trash2, Check, Save, User, AlertTriangle, X, History, Clock, RefreshCw, ChevronDown, CheckCircle2, CheckCircle2 as CircleCheck, UserPlus, MessageSquare, Send, LayoutGrid, Calendar, Sparkles, ChevronLeft, ChevronRight, CheckSquare, ListTodo, ArrowRight, LogOut } from 'lucide-react';
@@ -21,6 +21,7 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import TaskProgressBar from '../components/TaskProgressBar';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { getRoleDetails, isApprovalPending } from '../utils/roleUtils';
+import { readDemoData, markDemoModified } from '../utils/demoSession';
 
 dayjs.extend(relativeTime);
 
@@ -111,13 +112,13 @@ const AssignedBy = ({ task, showDate = false }) => {
       !showDate && "mt-2"
     )}>
       <div className="flex min-w-0 items-center gap-2">
-        <span className="text-xs text-slate-500 shrink-0">Assigned by:</span>
+        <span className="text-xs text-slate-300 font-medium shrink-0">Assigned by:</span>
         <UserAvatar
           user={assignedBy?.name ? assignedBy : { name: 'Unknown user' }}
           size="sm"
           className="shrink-0"
         />
-        <span className="min-w-0 truncate max-w-[180px] sm:max-w-none text-xs text-slate-200 sm:text-sm">
+        <span className="min-w-0 truncate max-w-[180px] sm:max-w-none text-xs text-white font-semibold sm:text-sm">
           {assignedBy?.name || 'Unknown user'}
         </span>
       </div>
@@ -365,9 +366,76 @@ const isDemoWorkspaceUser = (workspaceUser) => Boolean(
   workspaceUser?.isDemo === true
   || (typeof workspaceUser?.email === 'string' && workspaceUser.email.toLowerCase().endsWith('@demo.com'))
 );
+const isActiveApprovedTeamUser = (workspaceUser) => {
+  const role = workspaceUser?.role?.toLowerCase();
+  const status = workspaceUser?.status?.toLowerCase();
+  return ['admin', 'member'].includes(role)
+    && status !== 'pending'
+    && status !== 'blocked'
+    && workspaceUser?.isApproved !== false
+    && workspaceUser?.isBlocked !== true;
+};
 const getWorkspaceUserId = (workspaceUser) => {
-  const id = workspaceUser && typeof workspaceUser === 'object' ? workspaceUser._id : workspaceUser;
+  const id = workspaceUser && typeof workspaceUser === 'object' ? (workspaceUser._id ?? workspaceUser.id) : workspaceUser;
   return id == null ? '' : String(id);
+};
+const isTaskAssignedToUser = (task, targetUser) => {
+  const targetId = getWorkspaceUserId(targetUser);
+  if (!targetId) return false;
+  const assignees = Array.isArray(task?.assignedTo)
+    ? task.assignedTo
+    : task?.assignedTo ? [task.assignedTo] : [];
+  return assignees.some(member => getWorkspaceUserId(member) === targetId);
+};
+const clearTaskViewCache = () => {
+  cachedTasks = null;
+  cachedStats = null;
+  cachedTotalPages = null;
+  cachedWeeklyActivity = null;
+  cachedTasksRequestKey = null;
+  cachedTasksAt = 0;
+};
+const getDemoTaskStats = (tasks = []) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return tasks.reduce((stats, task) => {
+    stats.total += 1;
+    if (task.status === 'Pending') stats.pending += 1;
+    if (task.status === 'In Progress') stats.inProgress += 1;
+    if (task.status === 'Completed') stats.completed += 1;
+    const dueDate = task.dueDate ? new Date(task.dueDate) : null;
+    if (task.status !== 'Completed' && dueDate && !Number.isNaN(dueDate.getTime()) && dueDate < today) stats.overdue += 1;
+    return stats;
+  }, { total: 0, pending: 0, inProgress: 0, completed: 0, overdue: 0 });
+};
+const getDemoWeeklyActivity = (tasks = []) => {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+    return { date, day: date.toLocaleDateString('en-US', { weekday: 'short' }), count: 0 };
+  });
+  tasks.forEach(task => {
+    const rawDate = task.updatedAt || task.createdAt;
+    const activityDate = rawDate ? new Date(rawDate) : null;
+    if (!activityDate || Number.isNaN(activityDate.getTime())) return;
+    const day = days.find(entry => entry.date.toDateString() === activityDate.toDateString());
+    if (day) day.count += 1;
+  });
+  return days.map(({ day, count }) => ({ day, count }));
+};
+const saveDemoTaskList = (tasks, modified = false) => {
+  const data = readDemoData();
+  if (!data) return;
+  data.tasks = tasks;
+  if (modified) markDemoModified(data);
+  else localStorage.setItem('taskpilotDemoData', JSON.stringify(data));
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('demoTasksChanged'));
+};
+const syncFetchedDemoTaskList = (tasks, startingTasks) => {
+  const latestData = readDemoData();
+  if (!latestData || JSON.stringify(latestData.tasks || []) !== JSON.stringify(startingTasks || [])) return;
+  saveDemoTaskList(tasks || []);
 };
 const isDemoWorkspaceTask = (task, demoUserIds = new Set()) => {
   if (task?.isDemo === true) return true;
@@ -438,6 +506,65 @@ const NewTaskSkeleton = () => (
   </div>
 );
 
+const SegmentedWorkloadProgress = ({
+  member,
+  fullWidth = false,
+  onTooltipShow,
+  onTooltipHide,
+}) => {
+  const assignedCount = Number(member.assigned) || 0;
+  const completedCount = Number(member.completed) || 0;
+  const inProgressCount = Number(member.inProgress) || 0;
+  const pendingCount = Number(member.pending) || 0;
+  const completedPct = assignedCount > 0 ? (completedCount / assignedCount) * 100 : 0;
+  const inProgressPct = assignedCount > 0 ? (inProgressCount / assignedCount) * 100 : 0;
+  const pendingPct = assignedCount > 0 ? (pendingCount / assignedCount) * 100 : 0;
+  const breakdownText = `Completed: ${completedCount} · In Progress: ${inProgressCount} · Pending: ${pendingCount}`;
+
+  return (
+    <div
+      className={clsx('relative overflow-visible items-center gap-2', fullWidth ? 'flex w-full' : 'inline-flex')}
+      aria-label={breakdownText}
+      onMouseEnter={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const clampedX = Math.min(Math.max(rect.left + rect.width / 2, 136), window.innerWidth - 136);
+        onTooltipShow({
+          completed: completedCount,
+          inProgress: inProgressCount,
+          pending: pendingCount,
+          x: clampedX,
+          y: rect.top,
+        });
+      }}
+      onMouseLeave={onTooltipHide}
+    >
+      <div className={clsx('h-2 rounded-full overflow-hidden flex bg-slate-800', fullWidth ? 'flex-1' : 'w-24')}>
+        {completedPct > 0 && (
+          <div
+            className="h-full bg-emerald-500 transition-all duration-300"
+            style={{ width: `${completedPct}%` }}
+          />
+        )}
+        {inProgressPct > 0 && (
+          <div
+            className="h-full bg-sky-500 transition-all duration-300"
+            style={{ width: `${inProgressPct}%` }}
+          />
+        )}
+        {pendingPct > 0 && (
+          <div
+            className="h-full bg-amber-500 transition-all duration-300"
+            style={{ width: `${pendingPct}%` }}
+          />
+        )}
+      </div>
+      <span className={clsx('text-xs tabular-nums shrink-0', member.progress === 0 ? 'text-slate-600' : 'text-slate-300')}>
+        {member.progress}%
+      </span>
+    </div>
+  );
+};
+
 export default function Dashboard({ manageTasks = false }) {
   const { user, logout, isAuthConfirmed } = useAuth();
   const navigate = useNavigate();
@@ -445,6 +572,7 @@ export default function Dashboard({ manageTasks = false }) {
   const isTasksPage = location.pathname === '/tasks' || manageTasks;
   const isPendingApproval = isApprovalPending(user);
   const mainContentRef = useRef(null);
+  const allTasksSectionRef = useRef(null);
   const handledToastLocationKey = useRef(null);
   const createTaskScrollNavigationRef = useRef(null);
   const [isNavigatingToManageTasks, setIsNavigatingToManageTasks] = useState(false);
@@ -453,18 +581,16 @@ export default function Dashboard({ manageTasks = false }) {
   if (!user) return null;
   const isDemoSession = user.isDemo === true
     || user.email?.toLowerCase().endsWith('@demo.com') === true;
+  const isLocalDemoSession = user?.token === 'demo-local-token';
+  const isUserAdmin = user?.role?.toLowerCase() === 'admin';
+  const currentUserId = getWorkspaceUserId(user);
 
   // Clear user cache if user changes (e.g. log out and log in as another user)
-  if (cachedForUserId !== user?._id) {
-    cachedTasks = null;
-    cachedStats = null;
-    cachedTotalPages = null;
-    cachedWeeklyActivity = null;
+  if (cachedForUserId !== currentUserId) {
+    clearTaskViewCache();
     cachedAssignableUsers = null;
     cachedAssignableUsersForUserId = null;
-    cachedTasksRequestKey = null;
-    cachedTasksAt = 0;
-    cachedForUserId = user?._id;
+    cachedForUserId = currentUserId;
   }
   const queryClient = useQueryClient();
   const [selectedWorkloadMember, setSelectedWorkloadMember] = useState(null);
@@ -489,7 +615,9 @@ export default function Dashboard({ manageTasks = false }) {
     queryKey: dashboardQueryKey,
     enabled: !isTasksPage && isAuthConfirmed && !isPendingApproval,
     queryFn: async () => {
-      const [tasksResponse, weeklyResponse] = await Promise.all([
+      const startingDemoTasks = isDemoSession ? readDemoData()?.tasks || [] : null;
+      const shouldSyncAllDemoTasks = isDemoSession && isUserAdmin;
+      const [tasksResponse, weeklyResponse, allDemoTasksResponse] = await Promise.all([
         api.get('/tasks', {
           params: {
             page: 1,
@@ -497,13 +625,20 @@ export default function Dashboard({ manageTasks = false }) {
             search: '',
             status: 'All',
             sort: 'latest',
-            scope: user.role?.toLowerCase() === 'admin' && (user.isDemo === true || user.email?.endsWith('@demo.com')) ? 'all' : 'mine'
+            scope: 'mine'
           }
         }),
-        api.get('/tasks/weekly-activity')
+        api.get('/tasks/weekly-activity'),
+        ...(shouldSyncAllDemoTasks
+          ? [api.get('/tasks', { params: { page: 1, limit: 1000, search: '', status: 'All', sort: 'latest', scope: 'all' } }).catch(() => null)]
+          : [])
       ]);
+      const fetchedTasks = tasksResponse.data.tasks || [];
+      if (shouldSyncAllDemoTasks && allDemoTasksResponse?.data?.tasks) {
+        syncFetchedDemoTaskList(allDemoTasksResponse.data.tasks, startingDemoTasks);
+      }
       return {
-        tasks: tasksResponse.data.tasks || [],
+        tasks: fetchedTasks,
         stats: tasksResponse.data.stats,
         totalPages: tasksResponse.data.totalPages || 1,
         weeklyActivity: weeklyResponse.data || []
@@ -513,8 +648,10 @@ export default function Dashboard({ manageTasks = false }) {
   const manageTasksQuery = useQuery({
     queryKey: manageTasksQueryKey,
     enabled: manageTasks && isAuthConfirmed && !isPendingApproval,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const [tasksResponse, analyticsResponse, usersResponse] = await Promise.all([
+      const startingDemoTasks = isDemoSession ? readDemoData()?.tasks || [] : null;
+      const [tasksResponse, analyticsResponse, usersResponse, allDemoTasksResponse] = await Promise.all([
         api.get('/tasks', {
           params: {
             page: currentPage,
@@ -527,8 +664,10 @@ export default function Dashboard({ manageTasks = false }) {
           skipRetry: true
         }),
         api.get('/tasks/team-analytics', { skipRetry: true }),
-        api.get('/user/assignable')
+        api.get('/user/assignable'),
+        ...(isDemoSession ? [api.get('/tasks', { params: { page: 1, limit: 1000, search: '', status: 'All', sort: 'latest', scope: 'all' }, skipRetry: true })] : [])
       ]);
+      if (isDemoSession) syncFetchedDemoTaskList(allDemoTasksResponse.data.tasks, startingDemoTasks);
       const payload = analyticsResponse.data?.data ?? analyticsResponse.data?.analytics ?? analyticsResponse.data;
       const teamStats = payload?.stats ?? payload?.teamStats;
       const workload = payload?.workload ?? payload?.members ?? payload?.teamWorkload;
@@ -581,6 +720,31 @@ export default function Dashboard({ manageTasks = false }) {
   const [logoutError, setLogoutError] = useState(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [localTasks, setLocalTasks] = useState(() => isTasksPage && !manageTasks ? cachedTasks || [] : []);
+  const previousUserIdRef = useRef(currentUserId);
+  useEffect(() => {
+    if (previousUserIdRef.current === currentUserId) return;
+    previousUserIdRef.current = currentUserId;
+    setLocalTasks([]);
+    setLocalStats(isTasksPage && !manageTasks ? { total: 0, pending: 0, completed: 0, inProgress: 0, overdue: 0 } : null);
+    setLocalTotalPages(1);
+    setLocalLoadingTasks(isTasksPage && !manageTasks);
+  }, [currentUserId, isTasksPage, manageTasks]);
+  const [, setDemoTasksRevision] = useState(0);
+  useEffect(() => {
+    if (!isDemoSession) return undefined;
+    const refreshDemoTaskView = () => {
+      clearTaskViewCache();
+      setDemoTasksRevision(revision => revision + 1);
+    };
+    window.addEventListener('demoTasksChanged', refreshDemoTaskView);
+    window.addEventListener('storage', refreshDemoTaskView);
+    window.addEventListener('demoSandboxReset', refreshDemoTaskView);
+    return () => {
+      window.removeEventListener('demoTasksChanged', refreshDemoTaskView);
+      window.removeEventListener('storage', refreshDemoTaskView);
+      window.removeEventListener('demoSandboxReset', refreshDemoTaskView);
+    };
+  }, [isDemoSession]);
   const rawWorkspaceUsers = [
     ...(pageQueryData?.users || []),
     ...(pageQueryData?.teamAnalytics?.workload || []),
@@ -631,19 +795,43 @@ export default function Dashboard({ manageTasks = false }) {
   const setLoadingTasks = setLocalLoadingTasks;
   const [refreshingTasks, setRefreshingTasks] = useState(false);
   const displayTasks = tasks.filter(task => {
-    if (manageTasks) return true;
-    const assignedUsers = Array.isArray(task.assignedTo)
-      ? task.assignedTo
-      : task.assignedTo
-        ? [task.assignedTo]
-        : [];
-    const isAssignedToUser = assignedUsers.some(assignee => (
-      (assignee?._id || assignee)?.toString() === user?._id?.toString()
-    ));
-    return isAssignedToUser;
+    if (manageTasks) {
+      const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
+      if (!normalizedSearch) return true;
+      const titleMatch = (task.title || '').toLowerCase().includes(normalizedSearch);
+      const descMatch = (task.description || '').toLowerCase().includes(normalizedSearch);
+      const rawAssignees = Array.isArray(task.assignedTo)
+        ? task.assignedTo
+        : task.assignedTo
+          ? [task.assignedTo]
+          : [];
+      const assigneesArr = Array.isArray(task.assignees) ? task.assignees : [];
+      const allRaw = [...rawAssignees, ...assigneesArr];
+      const assigneeMatch = allRaw.some(a => {
+        if (!a) return false;
+        if (typeof a === 'object' && a.name) {
+          return String(a.name || a.userName || a.email || '').toLowerCase().includes(normalizedSearch);
+        }
+        const id = String(a._id || a).toString();
+        const matchedUser = usersList.find(u => String(u._id || u).toString() === id);
+        return matchedUser && String(matchedUser.name || matchedUser.email || '').toLowerCase().includes(normalizedSearch);
+      });
+      return titleMatch || descMatch || assigneeMatch;
+    }
+    return isTaskAssignedToUser(task, user);
   });
   const [localWeeklyActivity, setLocalWeeklyActivity] = useState(() => isTasksPage ? cachedWeeklyActivity || [] : []);
-  const weeklyActivity = pageQueryData?.weeklyActivity ?? localWeeklyActivity;
+  const demoTaskData = isLocalDemoSession ? readDemoData() : null;
+  const demoTasks = demoTaskData?.tasks || [];
+  const demoAssignedTasks = isLocalDemoSession
+    ? demoTasks.filter(task => isTaskAssignedToUser(task, user))
+    : [];
+  const scopedDemoTasks = manageTasks
+    ? (activeWorkloadMember ? demoTasks.filter(task => isTaskAssignedToUser(task, activeWorkloadMember)) : demoTasks)
+    : demoAssignedTasks;
+  const weeklyActivity = isLocalDemoSession
+    ? getDemoWeeklyActivity(demoAssignedTasks)
+    : (pageQueryData?.weeklyActivity ?? localWeeklyActivity);
   const setWeeklyActivity = useCallback((nextActivity) => {
     if (!manageTasks && !isTasksPage && queryClient.getQueryData(pageQueryKey)) {
       queryClient.setQueryData(pageQueryKey, current => current && ({
@@ -655,14 +843,16 @@ export default function Dashboard({ manageTasks = false }) {
     setLocalWeeklyActivity(nextActivity);
   }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
   const [localLoadingWeekly, setLocalLoadingWeekly] = useState(() => isTasksPage ? !cachedWeeklyActivity : true);
-  const loadingWeekly = pageQueryData
+  const loadingWeekly = isLocalDemoSession
+    ? false
+    : pageQueryData
     ? false
     : !isTasksPage
       ? dashboardOverviewQuery.isPending
       : localLoadingWeekly;
   const setLoadingWeekly = setLocalLoadingWeekly;
   const [localChartError, setLocalChartError] = useState('');
-  const chartError = !isTasksPage && dashboardOverviewQuery.error
+  const chartError = !isLocalDemoSession && !isTasksPage && dashboardOverviewQuery.error
     ? 'Failed to load task activity chart.'
     : localChartError;
   const setChartError = setLocalChartError;
@@ -696,7 +886,6 @@ export default function Dashboard({ manageTasks = false }) {
     return () => window.clearTimeout(timerId);
   }, [isPendingApproval, isTasksPage, loadingTasks, loadingWeekly]);
 
-  const isUserAdmin = user?.role?.toLowerCase() === 'admin';
   const chartTitle = isUserAdmin ? "Weekly Task Activity" : "Weekly Assigned Tasks";
   const tooltipLabel = isUserAdmin ? "Tasks Created" : "Tasks Assigned";
   const emptyStateMessage = isUserAdmin ? "No task activity available" : "No assigned tasks available";
@@ -763,8 +952,8 @@ export default function Dashboard({ manageTasks = false }) {
   ));
   const workspaceUsers = pageQueryData?.users ?? localUsersList;
   const usersList = isDemoSession
-    ? workspaceUsers.filter(isDemoWorkspaceUser)
-    : workspaceUsers.filter(userOption => !isDemoWorkspaceUser(userOption));
+    ? workspaceUsers.filter(userOption => isDemoWorkspaceUser(userOption) && isActiveApprovedTeamUser(userOption))
+    : workspaceUsers.filter(userOption => !isDemoWorkspaceUser(userOption) && isActiveApprovedTeamUser(userOption));
   const setUsersList = useCallback((nextUsers) => {
     if (manageTasks && queryClient.getQueryData(pageQueryKey)) {
       queryClient.setQueryData(pageQueryKey, current => current && ({
@@ -791,8 +980,12 @@ export default function Dashboard({ manageTasks = false }) {
     }
     setLocalTotalPages(nextPages);
   }, [isTasksPage, manageTasks, pageQueryKey, queryClient]);
-  const [localStats, setLocalStats] = useState(() => isTasksPage && !manageTasks ? cachedStats || { total: 0, pending: 0, completed: 0, inProgress: 0 } : null);
-  const stats = pageQueryData?.stats ?? localStats;
+  const [localStats, setLocalStats] = useState(() => isTasksPage && !manageTasks ? cachedStats || { total: 0, pending: 0, completed: 0, inProgress: 0, overdue: 0 } : null);
+  const stats = isLocalDemoSession
+    ? getDemoTaskStats(scopedDemoTasks)
+    : activeWorkloadMember
+      ? workloadMemberTasksQuery.data?.stats
+      : (pageQueryData?.stats ?? localStats);
   const pendingCount = stats?.pending ?? 0;
   const setStats = useCallback((nextStats) => {
     if ((manageTasks || !isTasksPage) && queryClient.getQueryData(pageQueryKey)) {
@@ -809,7 +1002,8 @@ export default function Dashboard({ manageTasks = false }) {
     ? {
       ...rawTeamAnalytics,
       workload: (rawTeamAnalytics.workload || []).filter(member => (
-        isDemoSession ? isDemoWorkspaceUser(member) : !isDemoWorkspaceUser(member)
+        isActiveApprovedTeamUser(member)
+        && (isDemoSession ? isDemoWorkspaceUser(member) : !isDemoWorkspaceUser(member))
       )),
     }
     : rawTeamAnalytics;
@@ -837,14 +1031,29 @@ export default function Dashboard({ manageTasks = false }) {
     }
   }, [manageTasks, location.hash, location.key, location.pathname, user?._id]);
   const [teamWorkloadPage, setTeamWorkloadPage] = useState(1);
+  const [workloadTooltip, setWorkloadTooltip] = useState(null);
   const teamWorkload = [...(teamAnalytics?.workload || [])].sort((first, second) => (
     teamWorkloadSort === 'lowestProgress'
       ? first.progress - second.progress || first.name.localeCompare(second.name)
       : second.assigned - first.assigned || first.name.localeCompare(second.name)
   ));
   const handleTeamWorkloadMemberClick = (member) => {
+    const isDeselecting = activeWorkloadMember?._id === member._id;
     setCurrentPage(1);
-    setSelectedWorkloadMember(current => current?._id === member._id ? null : member);
+    setSelectedWorkloadMember(isDeselecting ? null : member);
+    if (!isDeselecting) {
+      requestAnimationFrame(() => {
+        const sectionEl = allTasksSectionRef.current;
+        if (!sectionEl) return;
+        const rect = sectionEl.getBoundingClientRect();
+        const containerBottom = mainContentRef.current
+          ? mainContentRef.current.getBoundingClientRect().bottom
+          : window.innerHeight;
+        if (rect.top > containerBottom - 220) {
+          sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
   };
   const teamWorkloadTotalPages = Math.max(1, Math.ceil(teamWorkload.length / TEAM_WORKLOAD_PAGE_SIZE));
   const paginatedTeamWorkload = teamWorkload.slice(
@@ -1056,7 +1265,7 @@ export default function Dashboard({ manageTasks = false }) {
       setCurrentPage(1);
       return;
     }
-    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, user?.role, user?.status, manageTasks]);
+    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, currentUserId, user?.token, user?.role, user?.status, manageTasks]);
     if (
       !manageTasks
       &&
@@ -1070,7 +1279,7 @@ export default function Dashboard({ manageTasks = false }) {
     }
     if (!cachedTasks) setLoadingTasks(true);
     fetchTasks(false, cachedTasks !== null);
-  }, [currentPage, filter, sortOrder, debouncedSearchQuery, user?._id, user?.role, user?.status, isPendingApproval, manageTasks, isAuthConfirmed]);
+  }, [currentPage, filter, sortOrder, debouncedSearchQuery, currentUserId, user?.token, user?.role, user?.status, isPendingApproval, manageTasks, isAuthConfirmed]);
 
   const fetchTasks = async (force = false, silent = false) => {
     if (isPendingApproval) {
@@ -1084,7 +1293,7 @@ export default function Dashboard({ manageTasks = false }) {
     const { token } = JSON.parse(userInfo || '{}');
     if (!token) return;
 
-    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, user?.role, user?.status, manageTasks]);
+    const requestKey = JSON.stringify([currentPage, filter, sortOrder, debouncedSearchQuery, currentUserId, user?.token, user?.role, user?.status, manageTasks]);
     if (!force && taskRequestRef.current?.key === requestKey) {
       return taskRequestRef.current.promise;
     }
@@ -1099,6 +1308,15 @@ export default function Dashboard({ manageTasks = false }) {
       },
       ...(manageTasks ? { skipRetry: true } : {})
     });
+    if (isDemoSession && isUserAdmin) {
+      const startingDemoTasks = readDemoData()?.tasks || [];
+      api.get('/tasks', {
+        params: { page: 1, limit: 1000, search: '', status: 'All', sort: 'latest', scope: 'all' },
+        skipRetry: true,
+      }).then(response => {
+        syncFetchedDemoTaskList(response.data?.tasks, startingDemoTasks);
+      }).catch(() => {});
+    }
     taskRequestRef.current = { key: requestKey, promise: request };
     if (!silent) {
       if (cachedTasks) setRefreshingTasks(true);
@@ -1244,6 +1462,7 @@ export default function Dashboard({ manageTasks = false }) {
   }, [isAuthConfirmed, isPendingApproval, manageTasks]);
 
   const refreshTaskDataAfterMutation = async ({ refreshWeekly = false } = {}) => {
+    clearTaskViewCache();
     if (manageTasks) {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: manageTasksQueryPrefix, refetchType: 'all' }),
@@ -1257,11 +1476,14 @@ export default function Dashboard({ manageTasks = false }) {
     await fetchTasks(true);
     if (refreshWeekly) await fetchWeeklyActivity(true);
   };
-  const invalidateManageTasksQueries = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: manageTasksQueryPrefix, refetchType: 'all' }),
-    queryClient.invalidateQueries({ queryKey: ['manage-tasks-by-workload-member', user._id], refetchType: 'all' }),
-    queryClient.invalidateQueries({ queryKey: dashboardQueryKey, refetchType: 'all' })
-  ]);
+  const invalidateManageTasksQueries = () => {
+    clearTaskViewCache();
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: manageTasksQueryPrefix, refetchType: 'all' }),
+      queryClient.invalidateQueries({ queryKey: ['manage-tasks-by-workload-member', user._id], refetchType: 'all' }),
+      queryClient.invalidateQueries({ queryKey: dashboardQueryKey, refetchType: 'all' })
+    ]);
+  };
 
   // 2. Handle Add Task Submit
   const [taskError, setTaskError] = useState('');
@@ -1302,16 +1524,44 @@ export default function Dashboard({ manageTasks = false }) {
     setIsAddingTask(true);
     setIsTaskCreationPending(shouldShowInCurrentList);
     taskSubmitLock.current = true;
+    let optimisticDemoTaskId = null;
     try {
+      if (isDemoSession) {
+        const now = new Date().toISOString();
+        const demoData = readDemoData();
+        const assignedUsers = assignedTo
+          .map(id => usersList.find(person => String(person._id) === String(id))
+            || demoData?.users?.find(person => String(person._id) === String(id))
+            || { _id: id, isDemo: true });
+        optimisticDemoTaskId = `demo-task-local-${Date.now()}`;
+        const optimisticTask = {
+          _id: optimisticDemoTaskId, ...payload, dueDate: payload.dueDate || now,
+          isDemo: true, isSeeded: false, user, assignedBy: user, assignedTo: assignedUsers,
+          createdAt: now, updatedAt: now, activityLog: [],
+        };
+        saveDemoTaskList([optimisticTask, ...(demoData?.tasks || [])], true);
+        if (shouldShowInCurrentList) setTasks(currentTasks => [optimisticTask, ...currentTasks]);
+      }
       const res = await api.post('/tasks', payload);
       console.log('[handleAddTask] ✅ Task created:', res.data);
+      if (isDemoSession) {
+        const currentDemoTasks = readDemoData()?.tasks || [];
+        const createdAt = new Date(res.data?.createdAt || Date.now()).getTime();
+        const reconciledTasks = currentDemoTasks.filter(task => (
+          task._id !== optimisticDemoTaskId
+          && !(task.isDemo && task.isSeeded !== true && task.title === payload.title
+            && Math.abs(new Date(task.createdAt || 0).getTime() - createdAt) < 5000)
+        ));
+        saveDemoTaskList([res.data, ...reconciledTasks]);
+      }
       if (shouldShowInCurrentList) {
         setNewlyCreatedTaskId(res.data?._id?.toString() || null);
         setTasks(currentTasks => {
           const createdTaskId = res.data?._id?.toString();
-          const withoutCreatedTask = createdTaskId
-            ? currentTasks.filter(task => task._id?.toString() !== createdTaskId)
-            : currentTasks;
+          const withoutCreatedTask = currentTasks.filter(task => (
+            task._id?.toString() !== createdTaskId
+            && task._id?.toString() !== optimisticDemoTaskId
+          ));
           return sortOrder === 'latest'
             ? [res.data, ...withoutCreatedTask]
             : [...withoutCreatedTask, res.data];
@@ -1328,6 +1578,10 @@ export default function Dashboard({ manageTasks = false }) {
       if (taskCreatedTimer.current) clearTimeout(taskCreatedTimer.current);
       taskCreatedTimer.current = setTimeout(() => setTaskCreated(false), 3500);
     } catch (error) {
+      if (isDemoSession && optimisticDemoTaskId) {
+        saveDemoTaskList((readDemoData()?.tasks || []).filter(task => task._id !== optimisticDemoTaskId));
+        setTasks(currentTasks => currentTasks.filter(task => task._id !== optimisticDemoTaskId));
+      }
       const msg = error.response?.data?.message || error.message || 'Failed to create task';
       console.error('[handleAddTask] ❌ Error:', error.response?.status, msg);
       console.error('[handleAddTask] Full error:', error);
@@ -1351,12 +1605,17 @@ export default function Dashboard({ manageTasks = false }) {
     const pagesSnapshot = totalPages;
     const activitySnapshot = weeklyActivity;
     const taskToDelete = tasks.find(task => task._id === taskId);
+    const demoTaskSnapshot = isDemoSession ? readDemoData()?.tasks || [] : null;
     deleteTaskLocks.current.add(taskId);
     setDeletingTaskIds(current => new Set(current).add(taskId));
     await new Promise(resolve => requestAnimationFrame(resolve));
     const removeTask = list => list?.filter(task => task._id !== taskId) || [];
 
     try {
+      if (isDemoSession) {
+        saveDemoTaskList(removeTask(demoTaskSnapshot), true);
+        setTasks(removeTask(taskSnapshot));
+      }
       await api.delete(`/tasks/${taskId}`);
       const nextTasks = removeTask(taskSnapshot);
       setTasks(nextTasks);
@@ -1395,6 +1654,10 @@ export default function Dashboard({ manageTasks = false }) {
         taskToastTimers.current.delete(toastId);
       }, 3500));
     } catch (error) {
+      if (isDemoSession && demoTaskSnapshot) {
+        saveDemoTaskList(demoTaskSnapshot);
+        setTasks(taskSnapshot);
+      }
       console.error(error);
       const toastId = Date.now();
       setTaskToasts(current => [...current, { id: toastId, type: 'error', message: error.response?.data?.message || 'Failed to delete task. Please try again.' }]);
@@ -1502,9 +1765,22 @@ export default function Dashboard({ manageTasks = false }) {
       console.log('[handleUpdateTask] Sending payload:', payload);
       if (previousTask) {
         const optimisticPayload = { ...payload };
-        delete optimisticPayload.assignedTo;
-        const optimisticTask = { ...previousTask, ...optimisticPayload };
+        if (isDemoSession && Array.isArray(optimisticPayload.assignedTo)) {
+          const demoUsers = readDemoData()?.users || [];
+          optimisticPayload.assignedTo = optimisticPayload.assignedTo.map(id => (
+            usersList.find(person => String(person._id) === String(id))
+            || demoUsers.find(person => String(person._id) === String(id))
+            || { _id: id, isDemo: true }
+          ));
+        } else {
+          delete optimisticPayload.assignedTo;
+        }
+        const optimisticTask = { ...previousTask, ...optimisticPayload, updatedAt: new Date().toISOString() };
         setTasks(current => current.map(task => task._id === taskId ? optimisticTask : task));
+        if (isDemoSession) {
+          const demoTasks = readDemoData()?.tasks || [];
+          saveDemoTaskList(demoTasks.map(task => String(task._id) === String(taskId) ? optimisticTask : task), true);
+        }
         if (Array.isArray(cachedTasks)) {
           cachedTasks = cachedTasks.map(task => task._id === taskId ? optimisticTask : task);
         }
@@ -1517,6 +1793,10 @@ export default function Dashboard({ manageTasks = false }) {
     } catch (error) {
       if (previousTask) {
         setTasks(current => current.map(task => task._id === taskId ? previousTask : task));
+        if (isDemoSession) {
+          const demoTasks = readDemoData()?.tasks || [];
+          saveDemoTaskList(demoTasks.map(task => String(task._id) === String(taskId) ? previousTask : task));
+        }
         if (Array.isArray(cachedTasks)) {
           cachedTasks = cachedTasks.map(task => task._id === taskId ? previousTask : task);
         }
@@ -1640,7 +1920,7 @@ export default function Dashboard({ manageTasks = false }) {
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
       {/* Main Content Area */}
-      <main ref={mainContentRef} className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+      <main ref={mainContentRef} onScroll={() => { if (workloadTooltip) setWorkloadTooltip(null); }} className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <header className={clsx("flex gap-4", manageTasks ? "flex-col sm:flex-row sm:items-start sm:justify-between" : "flex-col sm:flex-row sm:items-center sm:justify-between", isTasksPage ? "mb-6" : "mb-10")}>
           <div className="min-w-0">
             <h1 className={clsx("font-bold text-white mb-2", isTasksPage ? "text-xl sm:text-2xl" : "text-2xl")}>{manageTasks ? 'Manage Tasks' : isTasksPage ? 'Your Tasks' : <>Hi, <span className={getRoleDetails(user?.role).textClass}>{user?.name || 'User'}</span></>}</h1>
@@ -1797,7 +2077,7 @@ export default function Dashboard({ manageTasks = false }) {
               <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Total Tasks</h3>
                 <p className="text-[28px] leading-none font-bold text-white">{stats.total}</p>
-                <p className="text-xs font-medium text-slate-400 mt-1">{user?.role?.toLowerCase() === 'member' ? 'Assigned to you' : 'Tasks in workspace'}</p>
+                <p className="text-xs font-medium text-slate-400 mt-1">Assigned to you</p>
               </div>
               
               {/* Pending Tasks */}
@@ -1940,7 +2220,7 @@ export default function Dashboard({ manageTasks = false }) {
         <button
           type="button"
           onClick={() => navigate('/tasks')}
-          className="group mt-6 w-full rounded-2xl border border-slate-700/50 bg-slate-800/50 p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-all duration-300 hover:scale-[1.01] hover:bg-slate-800/50 focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+          className="group mt-6 w-full rounded-2xl border border-slate-700/50 bg-slate-800/50 p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-all duration-300 hover:scale-[1.01] hover:bg-slate-900 focus-visible:ring-2 focus-visible:ring-emerald-500/50"
         >
           <span className="flex items-center gap-4">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/50 bg-slate-800/50 text-slate-400">
@@ -1960,10 +2240,10 @@ export default function Dashboard({ manageTasks = false }) {
             <div className="grid grid-cols-2 gap-3 mb-5 sm:grid-cols-3 xl:grid-cols-5">
               {loadingTeamAnalytics && !teamAnalytics ? (
                 ['Total', 'Pending', 'In Progress', 'Completed', 'Overdue'].map(label => (
-                  <div key={label} className="min-h-[108px] rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 shadow-lg sm:p-5">
+                  <div key={label} className="cursor-default rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 shadow-lg">
                     <p className="text-xs font-medium text-slate-400">{label}</p>
                     <div className="mt-2 h-7 w-12 animate-pulse rounded bg-slate-700/60" />
-                    <div className="mt-2 h-3 w-24 max-w-full animate-pulse rounded bg-slate-700/40" />
+                    <div className="mt-1.5 h-3 w-24 max-w-full animate-pulse rounded bg-slate-700/40" />
                   </div>
                 ))
               ) : [
@@ -1973,16 +2253,19 @@ export default function Dashboard({ manageTasks = false }) {
                 { label: 'Completed', value: teamAnalytics?.stats?.completed ?? '—', subtitle: 'Finished tasks', color: 'text-emerald-300' },
                 { label: 'Overdue', value: teamAnalytics?.stats?.overdue ?? '—', subtitle: 'Past due date', color: 'text-red-300' }
               ].map(stat => (
-                <div key={stat.label} className="min-h-[108px] rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 shadow-lg sm:p-5">
+                <div
+                  key={stat.label}
+                  className="cursor-default rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 shadow-lg"
+                >
                   <p className="text-xs font-medium text-slate-400">{stat.label}</p>
-                  <p className={clsx("mt-2 text-2xl font-bold", stat.color)}>{stat.value}</p>
+                  <p className={clsx("mt-1.5 text-2xl font-bold", stat.color)}>{stat.value}</p>
                   <p className="mt-1 text-xs text-slate-400">{stat.subtitle}</p>
                 </div>
               ))}
             </div>
           )}
           {manageTasks && user?.role?.toLowerCase() === 'admin' && (
-            <section className="mb-5 h-auto min-h-0 self-start rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 pb-6 shadow-lg sm:p-5 sm:pb-6">
+            <section className="mb-5 h-auto min-h-0 self-start cursor-default rounded-2xl border border-slate-700/40 bg-slate-900/80 p-4 pb-6 shadow-lg sm:p-5 sm:pb-6">
               <div className="mb-4 flex flex-row items-center justify-between gap-2 sm:gap-2.5">
                 <h2 className="whitespace-nowrap text-base font-bold sm:text-lg">Team Workload</h2>
                 <div className="relative w-[150px] shrink-0 sm:w-44" ref={workloadSortRef}>
@@ -2026,8 +2309,92 @@ export default function Dashboard({ manageTasks = false }) {
                   Unable to load team analytics: {teamAnalyticsError}
                 </p>
               )}
-              <div className="h-auto min-h-0 self-start overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-sm">
+              {/* Mobile Stacked Cards (< 768px) */}
+              <div className="space-y-2.5 overflow-visible md:hidden">
+                {paginatedTeamWorkload.map(member => {
+                  const isSelectedMember = activeWorkloadMember?._id === member._id;
+                  return (
+                    <div
+                      key={`mobile-${member._id}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelectedMember}
+                      onClick={() => handleTeamWorkloadMemberClick(member)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          handleTeamWorkloadMemberClick(member);
+                        }
+                      }}
+                      className={clsx(
+                        'cursor-pointer overflow-visible rounded-xl border p-3.5 text-slate-200 transition-colors hover:bg-slate-800/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500/70',
+                        isSelectedMember
+                          ? 'border-slate-700/70 bg-slate-800/70 hover:bg-slate-800/70'
+                          : 'border-slate-800/90 bg-slate-900/60'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <UserAvatar user={member} size="sm" />
+                          <span className="truncate text-sm font-medium text-slate-100">{member.name}</span>
+                        </div>
+                        <RoleBadge role={member.role} />
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/70 bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                          <span className="text-slate-400">Assigned:</span>
+                          <span className={member.assigned === 0 ? 'text-slate-500' : 'font-semibold text-slate-100'}>{member.assigned}</span>
+                        </span>
+                        <span className={clsx(
+                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                          member.overdue > 0
+                            ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                            : 'border-slate-800 bg-slate-800/50 text-slate-500'
+                        )}>
+                          <span>Overdue:</span>
+                          <span className="font-semibold">{member.overdue}</span>
+                        </span>
+                      </div>
+                      <div className="mt-3 overflow-visible">
+                        <SegmentedWorkloadProgress
+                          member={member}
+                          fullWidth
+                          onTooltipShow={setWorkloadTooltip}
+                          onTooltipHide={() => setWorkloadTooltip(null)}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {!loadingTeamAnalytics && !teamAnalyticsError && (teamAnalytics?.workload || []).length === 0 && (
+                  <p className="px-3 py-8 text-center text-sm text-slate-500">No team members found.</p>
+                )}
+                {teamAnalyticsError && (teamAnalytics?.workload || []).length === 0 && (
+                  <p className="px-3 py-8 text-center text-sm text-slate-400">Team workload is unavailable.</p>
+                )}
+                {loadingTeamAnalytics && (teamAnalytics?.workload || []).length === 0 && (
+                  Array.from({ length: 5 }, (_, index) => (
+                    <div key={`workload-mobile-skeleton-${index}`} className="animate-pulse rounded-xl border border-slate-800/80 bg-slate-900/50 p-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="h-5 w-32 rounded bg-slate-700/50" />
+                        <div className="h-5 w-14 rounded-full bg-slate-700/50" />
+                      </div>
+                      <div className="flex gap-2">
+                        <div className="h-5 w-20 rounded bg-slate-700/40" />
+                        <div className="h-5 w-20 rounded bg-slate-700/40" />
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-700/50" />
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Table (>= 768px) */}
+              <div
+                className="hidden md:block h-auto min-h-0 self-start overflow-x-auto lg:overflow-visible"
+                onScroll={() => { if (workloadTooltip) setWorkloadTooltip(null); }}
+              >
+                <table className="w-full min-w-[600px] text-left text-sm">
                   <thead className="text-xs uppercase tracking-wide text-slate-400">
                     <tr className="border-b border-slate-700/60">
                       <th className="px-3 py-3 font-semibold">User</th>
@@ -2037,13 +2404,16 @@ export default function Dashboard({ manageTasks = false }) {
                       <th className="px-3 py-3 font-semibold">Progress</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-700/40">
-                    {paginatedTeamWorkload.map(member => (
+                  <tbody className="divide-y divide-slate-700/40 overflow-visible">
+                    {paginatedTeamWorkload.map(member => {
+                      const isSelectedMember = activeWorkloadMember?._id === member._id;
+
+                      return (
                       <tr
                         key={member._id}
                         role="button"
                         tabIndex={0}
-                        aria-pressed={activeWorkloadMember?._id === member._id}
+                        aria-pressed={isSelectedMember}
                         onClick={() => handleTeamWorkloadMemberClick(member)}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') {
@@ -2052,8 +2422,8 @@ export default function Dashboard({ manageTasks = false }) {
                           }
                         }}
                         className={clsx(
-                          'cursor-pointer text-slate-200 transition-colors hover:bg-slate-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500/70',
-                          activeWorkloadMember?._id === member._id && 'bg-slate-800/60 hover:bg-slate-800/60'
+                          'cursor-pointer overflow-visible text-slate-200 transition-colors hover:bg-slate-800/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500/70',
+                          isSelectedMember && 'bg-slate-800/70 hover:bg-slate-800/70 border-slate-700/70 ring-1 ring-inset ring-slate-700/70'
                         )}
                       >
                         <td className="px-3 py-2.5">
@@ -2067,28 +2437,16 @@ export default function Dashboard({ manageTasks = false }) {
                           <span>{member.assigned}</span>
                         </td>
                         <td className={clsx("px-3 py-2.5", member.overdue > 0 ? "text-red-300" : "text-slate-600")}>{member.overdue}</td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-700">
-                              <div
-                                className={clsx(
-                                  'h-full rounded-full transition-all duration-300',
-                                  member.progress >= 100
-                                    ? 'bg-emerald-500'
-                                    : member.progress >= 40
-                                      ? 'bg-blue-500'
-                                      : member.progress > 0
-                                        ? 'bg-amber-500'
-                                        : 'bg-slate-700'
-                                )}
-                                style={{ width: `${member.progress}%` }}
-                              />
-                            </div>
-                            <span className={clsx("text-xs", member.progress === 0 ? "text-slate-600" : "text-slate-300")}>{member.progress}%</span>
-                          </div>
+                        <td className="px-3 py-2.5 overflow-visible">
+                          <SegmentedWorkloadProgress
+                            member={member}
+                            onTooltipShow={setWorkloadTooltip}
+                            onTooltipHide={() => setWorkloadTooltip(null)}
+                          />
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {!loadingTeamAnalytics && !teamAnalyticsError && (teamAnalytics?.workload || []).length === 0 && (
                       <tr><td colSpan="5" className="px-3 py-8 text-center text-slate-500">No team members found.</td></tr>
                     )}
@@ -2139,9 +2497,7 @@ export default function Dashboard({ manageTasks = false }) {
           {/* Add Task Form Section */}
           {manageTasks && user?.role?.toLowerCase() === 'admin' && (
           <div id="create-task-form" className="scroll-mt-6 bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 shadow-lg mb-5">
-            <h2 className="text-base font-bold mb-4 flex items-center gap-2 sm:text-lg">
-              <Plus className="w-5 h-5 text-slate-300" /> Create Task
-            </h2>
+            <h2 className="text-base font-bold mb-4 sm:text-lg">Create Task</h2>
             
             {taskError && (
               <div className="bg-red-500/10 border border-red-500/20 text-red-400 px-3 py-2 rounded-lg text-sm mb-4">
@@ -2160,7 +2516,7 @@ export default function Dashboard({ manageTasks = false }) {
                     onChange={(e) => setTitle(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
                     placeholder="e.g. Design homepage"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto placeholder-slate-500"
                   />
                 </div>
 
@@ -2193,7 +2549,7 @@ export default function Dashboard({ manageTasks = false }) {
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Add details..."
                     rows={3}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto placeholder-slate-500"
                   />
                 </div>
 
@@ -2290,29 +2646,28 @@ export default function Dashboard({ manageTasks = false }) {
           )}
 
           {/* Task List Section */}
-          <div className="w-full">
+          <div ref={allTasksSectionRef} className="w-full scroll-mt-6">
             <div className="bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 min-h-[400px]" style={!isTasksPage ? { backgroundColor: '#141E37' } : undefined}>
               <div className="flex flex-col gap-4 mb-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold sm:text-xl">{manageTasks ? 'All tasks' : isTasksPage ? 'Assigned to you' : 'Your Tasks'}</h2>
                     {manageTasks && activeWorkloadMember && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-300">
-                        <span>Showing tasks for {activeWorkloadMember.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setSelectedWorkloadMember(null);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-700/80"
+                      >
+                        <span>{activeWorkloadMember.name}</span>
                         <span aria-hidden="true" className="text-slate-500">·</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCurrentPage(1);
-                            setSelectedWorkloadMember(null);
-                          }}
-                          className="text-slate-400 transition-colors hover:text-white"
-                        >
-                          Clear
-                        </button>
-                      </span>
+                        <span className="font-semibold text-slate-100">Clear user filter</span>
+                        <X className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      </button>
                     )}
-                    {!manageTasks && refreshingTasks && (
+                    {((!manageTasks && refreshingTasks) || (manageTasks && (manageTasksQuery.isPlaceholderData || (Boolean(activeWorkloadMember) && workloadMemberTasksQuery.isFetching && !workloadMemberTasksQuery.isPending)))) && (
                       <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
                         Updating
@@ -2365,13 +2720,13 @@ export default function Dashboard({ manageTasks = false }) {
                 <div className="flex flex-col sm:flex-row gap-3">
                   <input
                     type="text"
-                    placeholder="Search by title or description..."
+                    placeholder="Search by title, description, or assignee..."
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="flex-1 bg-slate-800 border border-slate-700/80 rounded-xl px-4 py-2.5 text-sm font-sans text-slate-200 focus:border-slate-500/50 outline-none transition-colors"
+                    className="flex-1 bg-slate-800 border border-slate-700/50 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-200 placeholder-slate-500 focus:border-slate-500/50 outline-none transition-colors"
                   />
                   <div className="relative sm:w-44 shrink-0" ref={sortRef}>
                     <button
@@ -2501,7 +2856,7 @@ export default function Dashboard({ manageTasks = false }) {
                       tabIndex={editingTask === task._id ? undefined : 0}
                       aria-expanded={isExpanded}
                       className={clsx(
-                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-200 border shadow-sm shadow-black/20 hover:-translate-y-0.5 hover:shadow-md hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
+                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-150 border shadow-sm shadow-black/20 hover:-translate-y-0.5 hover:shadow-md hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
                         editingTask === task._id ? "overflow-visible" : "overflow-hidden",
                         editingTask === task._id && "relative z-[120]",
                         "bg-slate-800/35",
@@ -2530,7 +2885,7 @@ export default function Dashboard({ manageTasks = false }) {
                               <textarea
                                 value={editDescription}
                                 onChange={(e) => setEditDescription(e.target.value)}
-                                className="min-h-[76px] w-full min-w-0 box-border bg-slate-800 border border-slate-500/50 rounded-lg px-3 py-2 text-sm text-slate-200 outline-none resize-y overflow-y-auto"
+                                className="min-h-[76px] w-full min-w-0 box-border bg-slate-800 border border-slate-500/50 rounded-lg px-3 py-2 text-sm text-slate-200 outline-none resize-none overflow-y-auto"
                               />
                             </>
                           ) : (
@@ -3073,6 +3428,19 @@ export default function Dashboard({ manageTasks = false }) {
         onCancel={() => setShowLogoutConfirm(false)}
         onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
       />
+      {workloadTooltip && (
+        <div
+          role="tooltip"
+          style={{ left: `${workloadTooltip.x}px`, top: `${workloadTooltip.y - 8}px` }}
+          className="pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-full rounded-lg border border-slate-700/80 bg-slate-900/95 px-2.5 py-1 text-xs shadow-lg whitespace-nowrap"
+        >
+          <span className="text-emerald-400 font-medium">Completed: {workloadTooltip.completed}</span>
+          <span className="mx-1.5 text-slate-500">·</span>
+          <span className="text-sky-400 font-medium">In Progress: {workloadTooltip.inProgress}</span>
+          <span className="mx-1.5 text-slate-500">·</span>
+          <span className="text-amber-400 font-medium">Pending: {workloadTooltip.pending}</span>
+        </div>
+      )}
       </div>
     </>
   );

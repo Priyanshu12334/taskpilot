@@ -4,6 +4,14 @@ import { useNavigate } from 'react-router-dom';
 import { MessageSquare, Send, Loader2, Trash2 } from 'lucide-react';
 import { socket } from '../socket';
 import api from '../services/api';
+import {
+  readDemoData,
+  readDemoChatMessages,
+  writeDemoChatMessages,
+  mergeDemoChatMessages,
+  DEMO_CHAT_STORAGE_KEY,
+  markDemoModified,
+} from '../utils/demoSession';
 import clsx from 'clsx';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
@@ -17,6 +25,14 @@ let cachedForUserKey = null;
 let cachedMessages = null;
 let cachedMessagesAt = 0;
 const contentFadeClass = 'transition-opacity duration-150 animate-[content-fade-in_150ms_ease-out_both] motion-reduce:animate-none';
+const getSafeMessageDate = (message) => {
+  for (const raw of [message?.createdAt, message?.timestamp]) {
+    if (raw == null) continue;
+    const date = new Date(raw);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return new Date();
+};
 
 const ChatMessageSkeleton = ({ isSelf, width, lineWidths }) => (
   <div className={clsx(
@@ -65,7 +81,8 @@ export default function Chat() {
   const updateUserDataRef = useRef(updateUserData);
   navigateRef.current = navigate;
   updateUserDataRef.current = updateUserData;
-  const chatCacheUserKey = `${user?._id || ''}:${user?.chatJoinedAt || ''}`;
+  const isDemoChatUser = user?.isDemo === true || user?.email?.toLowerCase()?.endsWith('@demo.com') === true;
+  const chatCacheUserKey = `${user?._id || ''}:${isDemoChatUser ? 'demo' : 'real'}:${user?.chatJoinedAt || ''}`;
 
   // Clear user cache if user changes
   if (cachedForUserKey !== chatCacheUserKey) {
@@ -81,7 +98,7 @@ export default function Chat() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [messages, setMessages] = useState(cachedMessages || []);
+  const [messages, setMessages] = useState(() => (isDemoChatUser ? readDemoChatMessages() : cachedMessages) || []);
   const [loadingMessages, setLoadingMessages] = useState(!cachedMessages);
   const [inputMessage, setInputMessage] = useState('');
   const [typingUser, setTypingUser] = useState(null);
@@ -90,23 +107,46 @@ export default function Chat() {
 
   // Socket Connection & Listeners
   useEffect(() => {
+    let isEffectActive = true;
+
+    if (!isDemoChatUser) {
+      setMessages(cachedMessages || []);
+      setLoadingMessages(!cachedMessages);
+    }
+
     const fetchMessages = async () => {
       try {
         const res = await api.get('/messages');
-        const history = res.data.map(m => ({
-          _id: m._id,
-          user: m.user?._id || m.user,
-          name: m.name,
-          profilePhotoUrl: m.profilePhotoUrl || '',
-          role: m.role || '',
-          status: m.status || '',
-          text: m.text,
-          timestamp: m.createdAt
-        }));
-        setMessages(history);
-        cachedMessages = history;
+        if (!isEffectActive) return;
+        const rawMessages = Array.isArray(res.data) ? res.data : [];
+        const history = rawMessages
+          .filter(m => isDemoChatUser || m?.isDemo !== true)
+          .map(m => ({
+            _id: m._id,
+            clientMessageId: m.clientMessageId || m._id,
+            senderId: m.senderId || m.user?._id || m.user || '',
+            senderName: m.senderName || m.name,
+            senderRole: m.senderRole || m.role || m.user?.role || '',
+            user: m.senderId || m.user?._id || m.user || '',
+            name: m.senderName || m.name,
+            profilePhotoUrl: m.profilePhotoUrl || '',
+            role: m.senderRole || m.role || m.user?.role || '',
+            status: m.status || '',
+            text: m.text || m.content,
+            content: m.content || m.text,
+            isDemo: m.isDemo === true,
+            isSeeded: m.isSeeded === true,
+            createdAt: m.createdAt || m.timestamp,
+            timestamp: m.timestamp || m.createdAt,
+          }));
+        const nextMessages = isDemoChatUser
+          ? writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), history))
+          : history;
+        setMessages(nextMessages);
+        cachedMessages = nextMessages;
         cachedMessagesAt = Date.now();
       } catch (error) {
+        if (!isEffectActive) return;
         console.error("Failed to load chat history", error);
         if (error.response?.data?.errorCode === 'CHAT_ACCESS_REQUIRED') {
           cachedMessages = null;
@@ -119,18 +159,27 @@ export default function Chat() {
           });
         }
       } finally {
-        setLoadingMessages(false);
+        if (isEffectActive) setLoadingMessages(false);
       }
     };
-    if (user?.isDemo === true || user?.email?.endsWith('@demo.com') || !cachedMessages || Date.now() - cachedMessagesAt >= CACHE_STALE_TIME_MS) {
+    if (isDemoChatUser || !cachedMessages || Date.now() - cachedMessagesAt >= CACHE_STALE_TIME_MS) {
       fetchMessages();
     } else {
       setLoadingMessages(false);
+      fetchMessages();
     }
 
     socket.connect();
 
-    socket.on('receiveMessage', (messageData) => {
+    const handleReceiveMessage = (messageData) => {
+      if (isDemoChatUser) {
+        const next = writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), [messageData]));
+        setMessages(next);
+        cachedMessages = next;
+        cachedMessagesAt = Date.now();
+        return;
+      }
+      if (messageData?.isDemo === true) return;
       setMessages((prev) => {
         if (prev.some(m => m._id === messageData._id)) return prev;
         const next = [...prev, messageData];
@@ -138,30 +187,36 @@ export default function Chat() {
         cachedMessagesAt = Date.now();
         return next;
       });
-    });
+    };
 
-    socket.on('messageDeleted', (messageId) => {
+    const handleMessageDeleted = (messageId) => {
+      if (isDemoChatUser) {
+        const next = writeDemoChatMessages(readDemoChatMessages().filter(msg => msg._id !== messageId && msg.clientMessageId !== messageId));
+        setMessages(next);
+        cachedMessages = next;
+        cachedMessagesAt = Date.now();
+        return;
+      }
       setMessages((prev) => {
         const next = prev.filter(msg => msg._id !== messageId);
         cachedMessages = next;
         cachedMessagesAt = Date.now();
         return next;
       });
-    });
+    };
 
     const handleDemoMessageLimitReached = ({ message } = {}) => {
       setChatNotice(message || 'The demo chat has reached its visitor message limit.');
     };
-    socket.on('demoMessageLimitReached', handleDemoMessageLimitReached);
 
-    socket.on('userTyping', (name) => {
+    const handleUserTyping = (name) => {
       if (name === user?.name) return;
       setTypingUser(name);
-    });
+    };
 
-    socket.on('userStopTyping', () => {
+    const handleUserStopTyping = () => {
       setTypingUser(null);
-    });
+    };
 
     const handleChatAccessRevoked = () => {
       cachedMessages = null;
@@ -173,17 +228,100 @@ export default function Chat() {
         state: { toastMessage: 'Available after admin approval' },
       });
     };
+
+    socket.on('receiveMessage', handleReceiveMessage);
+    socket.on('messageDeleted', handleMessageDeleted);
+    socket.on('demoMessageLimitReached', handleDemoMessageLimitReached);
+    socket.on('userTyping', handleUserTyping);
+    socket.on('userStopTyping', handleUserStopTyping);
     socket.on('chatAccessRevoked', handleChatAccessRevoked);
 
+    const syncSharedDemoMessages = () => {
+      if (!isDemoChatUser) return;
+      const next = readDemoChatMessages();
+      setMessages(next);
+      cachedMessages = next;
+      cachedMessagesAt = Date.now();
+    };
+    const handleStorage = event => {
+      if (event.key === DEMO_CHAT_STORAGE_KEY) syncSharedDemoMessages();
+    };
+    if (isDemoChatUser) {
+      window.addEventListener('storage', handleStorage);
+      window.addEventListener('demoSandboxReset', syncSharedDemoMessages);
+    }
+
     return () => {
-      socket.off('receiveMessage');
-      socket.off('messageDeleted');
-      socket.off('userTyping');
-      socket.off('userStopTyping');
+      isEffectActive = false;
+      socket.off('receiveMessage', handleReceiveMessage);
+      socket.off('messageDeleted', handleMessageDeleted);
+      socket.off('userTyping', handleUserTyping);
+      socket.off('userStopTyping', handleUserStopTyping);
       socket.off('demoMessageLimitReached', handleDemoMessageLimitReached);
       socket.off('chatAccessRevoked', handleChatAccessRevoked);
+      if (isDemoChatUser) {
+        window.removeEventListener('storage', handleStorage);
+        window.removeEventListener('demoSandboxReset', syncSharedDemoMessages);
+      }
     };
-  }, []);
+  }, [chatCacheUserKey, isDemoChatUser, user?._id, user?.name]);
+
+  useEffect(() => {
+    if (!isDemoChatUser || !user?.token || user.token === 'demo-local-token') return undefined;
+    socket.disconnect();
+    socket.connect();
+    let active = true;
+    let syncInProgress = false;
+    const syncBackendMessages = async () => {
+      if (!active || syncInProgress) return;
+      syncInProgress = true;
+      try {
+        const response = await api.get('/messages');
+        if (!active) return;
+        let next = writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), response.data || []));
+        setMessages(next);
+        cachedMessages = next;
+        cachedMessagesAt = Date.now();
+
+        const pending = readDemoChatMessages().filter(message => !message.isSeeded && message.syncStatus === 'pending');
+        for (const message of pending) {
+          if (!active) break;
+          const sent = await api.post('/messages', {
+            text: message.text,
+            clientMessageId: message.clientMessageId || message._id,
+          });
+          if (!active) break;
+          next = writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), [{ ...sent.data, syncStatus: 'synced' }]));
+          setMessages(next);
+          cachedMessages = next;
+          cachedMessagesAt = Date.now();
+        }
+      } catch (error) {
+        // Keep unsynced messages in shared local storage and retry quietly.
+        console.warn('[Chat] Demo message sync will retry:', error.message);
+      } finally {
+        syncInProgress = false;
+      }
+    };
+    void syncBackendMessages();
+    const retryTimer = window.setInterval(syncBackendMessages, 7000);
+    return () => {
+      active = false;
+      window.clearInterval(retryTimer);
+    };
+  }, [isDemoChatUser, user?.token]);
+
+  useEffect(() => {
+    if (!isDemoChatUser) return undefined;
+    const resetExpiredLocalMessages = () => {
+      const next = readDemoChatMessages();
+      setMessages(next);
+      cachedMessages = next;
+      cachedMessagesAt = Date.now();
+    };
+    const timer = window.setInterval(resetExpiredLocalMessages, 30000);
+    return () => window.clearInterval(timer);
+  }, [isDemoChatUser]);
 
   // Lock chat shell to visual viewport on mobile to handle virtual keyboard
   useEffect(() => {
@@ -240,7 +378,33 @@ export default function Chat() {
 
     const messageData = { text: inputMessage };
 
-    socket.emit('sendMessage', messageData);
+    if (isDemoChatUser) {
+      const now = new Date().toISOString();
+      const clientMessageId = `demo-message-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const message = {
+        _id: clientMessageId,
+        clientMessageId,
+        senderId: user?._id,
+        senderName: user?.name === 'Demo Admin' ? 'Demo Admin' : 'Demo Member',
+        senderRole: user?.role?.toLowerCase() === 'admin' ? 'admin' : 'member',
+        user: user?._id,
+        name: user?.name === 'Demo Admin' ? 'Demo Admin' : 'Demo Member',
+        role: user?.role?.toLowerCase() === 'admin' ? 'admin' : 'member',
+        text: inputMessage.trim(),
+        content: inputMessage.trim(),
+        isDemo: true,
+        isSeeded: false,
+        syncStatus: 'pending',
+        createdAt: now,
+        timestamp: now,
+      };
+      const nextMessages = writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), [message]));
+      const demoData = readDemoData();
+      if (demoData) markDemoModified(demoData);
+      setMessages(nextMessages);
+      cachedMessages = nextMessages;
+      cachedMessagesAt = Date.now();
+    } else socket.emit('sendMessage', messageData);
     setInputMessage('');
     setChatNotice('');
     socket.emit('stopTyping');
@@ -288,14 +452,14 @@ export default function Chat() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 min-h-0 flex flex-col pt-16 pb-0 sm:pt-8 sm:p-10 relative z-10 sm:[margin-left:var(--taskpilot-sidebar-w,0px)]">
-        <header className="w-full py-2 px-3 sm:p-4 flex items-center justify-between shrink-0 border-b border-white/[0.06] bg-transparent">
+      <main className="flex-1 min-h-0 flex flex-col pt-16 pb-0 sm:px-8 lg:px-10 sm:pt-4 sm:pb-3 relative z-10 sm:[margin-left:var(--taskpilot-sidebar-w,0px)]">
+        <header className="w-full py-2 px-3 sm:px-4 sm:py-2.5 flex items-center justify-between shrink-0 border-b border-white/[0.06] bg-transparent">
           <div>
-            <h2 className="text-base sm:text-2xl font-semibold mb-0.5 sm:mb-1 text-white">
+            <h2 className="text-base sm:text-2xl font-semibold text-white">
               Team Chat
             </h2>
           </div>
-          <p className="text-slate-400 text-xs sm:text-sm font-medium pb-3 hidden sm:block">Discuss tasks and share updates with your team.</p>
+          <p className="text-slate-400 text-xs sm:text-sm font-medium hidden sm:block">Discuss tasks and share updates with your team.</p>
         </header>
 
         {chatNotice && (
@@ -322,9 +486,13 @@ export default function Chat() {
             </div>
           ) : (
             messages.map((msg, idx) => {
-              const isSelf = msg.user === user?._id;
-              const startsGroup = idx === 0 || messages[idx - 1].user !== msg.user;
-              const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {
+              const isSelf = isDemoChatUser
+                ? (msg.senderName || msg.name) === user?.name
+                : (msg.senderId || msg.user?._id || msg.user)?.toString() === user?._id?.toString();
+              const startsGroup = idx === 0
+                || (messages[idx - 1].senderId || messages[idx - 1].user?._id || messages[idx - 1].user)?.toString()
+                  !== (msg.senderId || msg.user?._id || msg.user)?.toString();
+              const timeStr = getSafeMessageDate(msg).toLocaleTimeString([], {
                 hour: '2-digit', minute: '2-digit'
               });
 
@@ -433,15 +601,17 @@ export default function Chat() {
             <input
               type="text"
               value={inputMessage}
-               onChange={handleInputChange}
-               onFocus={() => { const list = messageListRef.current; if (list) list.scrollTop = list.scrollHeight; }}
+              onChange={handleInputChange}
+              onFocus={() => { const list = messageListRef.current; if (list) list.scrollTop = list.scrollHeight; }}
               placeholder="Type your message..."
-               className="flex-1 h-11 rounded-xl bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none transition-all sm:bg-transparent sm:border sm:border-slate-800 sm:rounded-3xl sm:py-3 sm:placeholder:text-xs sm:font-medium sm:text-slate-200"
+              className="flex-1 h-11 rounded-xl border border-slate-700/70 bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none focus:outline-none focus-visible:outline-none focus:border-slate-600 focus:ring-0 transition-colors md:bg-[#141516] md:border md:border-white/[0.06] md:focus:border-white/[0.06] md:focus:outline-none md:focus:ring-0 md:rounded-2xl md:h-12 text-neutral-100 placeholder:text-neutral-400 sm:bg-transparent sm:border-slate-700/70 sm:focus:border-slate-600 sm:rounded-3xl sm:px-4 sm:py-3 sm:placeholder:text-sm sm:font-medium sm:text-slate-200"
             />
             <button
               type="submit"
               disabled={!inputMessage.trim()}
-               className="h-11 w-11 shrink-0 rounded-xl bg-orange-700 hover:bg-orange-600 text-white flex items-center justify-center p-2.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg transition-all sm:p-3"
+              className={clsx(
+                "h-11 w-11 shrink-0 rounded-xl bg-orange-700 hover:bg-orange-600 text-white flex items-center justify-center p-2.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg transition-all sm:p-3 md:rounded-2xl md:h-12 md:w-12"
+              )}
             >
               <Send className="w-4 h-4 sm:w-5 sm:h-4" />
             </button>

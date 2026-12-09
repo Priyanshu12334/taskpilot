@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const contactMessageSchema = new mongoose.Schema({
   isDemo: { type: Boolean, default: false },
+  isSeeded: { type: Boolean, default: false },
   sender: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -41,6 +42,13 @@ const contactMessageSchema = new mongoose.Schema({
     enum: ['pending', 'resolved'],
     default: 'pending',
   },
+  replies: [{
+    sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    name: { type: String, required: true },
+    role: { type: String, default: '' },
+    message: { type: String, required: true },
+    createdAt: { type: Date, default: Date.now },
+  }],
 }, {
   timestamps: true,
 });

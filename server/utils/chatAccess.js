@@ -7,7 +7,7 @@ const hasTeamChatAccess = (user) => {
   const role = user?.role?.toLowerCase();
   const status = user?.status?.toLowerCase();
 
-  if (!user || status === 'blocked' || role === 'rejected') return false;
+  if (!user || status === 'blocked' || status === 'pending' || role === 'rejected') return false;
   return ['admin', 'member'].includes(role) || user.canAccessChat === true;
 };
 

@@ -54,6 +54,9 @@ const demoSupportFilter = (user) => isDemoUser(user) ? { isDemo: true } : { isDe
 // @route   POST /api/user/profile-photo
 // @access  Private
 const uploadProfilePhoto = async (req, res) => {
+  if (isDemoUser(req.user)) {
+    return res.status(403).json({ message: DEMO_PROFILE_LOCK_MESSAGE });
+  }
   if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' });
   if (!hasValidImageSignature(req.file)) {
     return res.status(400).json({ message: 'Upload a valid JPEG, PNG, or WebP image.' });

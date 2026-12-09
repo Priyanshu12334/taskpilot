@@ -346,6 +346,16 @@ export default function Chat() {
     if (messageList) messageList.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
   }, [messages, typingUser]);
 
+  useEffect(() => {
+    if (!longPressedMessageId) return undefined;
+    const handleOutsideClick = (event) => {
+      if (event.target.closest('[data-chat-bubble], [data-chat-delete-btn]')) return;
+      setLongPressedMessageId(null);
+    };
+    document.addEventListener('click', handleOutsideClick);
+    return () => document.removeEventListener('click', handleOutsideClick);
+  }, [longPressedMessageId]);
+
   useEffect(() => () => {
     if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
   }, []);
@@ -520,64 +530,79 @@ export default function Chat() {
                         {msg.name}
                       </span>
                     )}
-                    <div className={clsx(
-                      'relative group/bubble w-fit max-w-full rounded-lg px-2.5 py-1.5 sm:rounded-2xl sm:px-3 break-words shadow-sm',
-                      isSelf
-                        ? 'bg-orange-700 text-white rounded-br-sm sm:rounded-br-none'
-                        : 'bg-slate-800 text-slate-100 border border-slate-700/50 rounded-bl-sm sm:rounded-bl-none'
-                    )}
-                      onTouchStart={isSelf ? () => {
-                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
-                        deleteMessageTimerRef.current = setTimeout(() => setLongPressedMessageId(msg._id), 500);
-                      } : undefined}
-                      onTouchEnd={isSelf ? () => {
-                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
-                      } : undefined}
-                      onTouchMove={isSelf ? () => {
-                        if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
-                      } : undefined}
-                      onContextMenu={isSelf ? event => {
-                        event.preventDefault();
-                        setLongPressedMessageId(msg._id);
-                      } : undefined}
-                    >
-                      {startsGroup && (
+                    <div className={clsx('flex items-center gap-1.5', isSelf ? 'flex-row-reverse' : 'flex-row')}>
+                      <div
+                        data-chat-bubble
+                        className={clsx(
+                          'relative group/bubble w-fit max-w-full rounded-lg px-2.5 py-1.5 sm:rounded-2xl sm:px-3 break-words shadow-sm',
+                          isSelf
+                            ? 'bg-orange-700 text-white rounded-br-sm sm:rounded-br-none cursor-pointer md:cursor-auto'
+                            : 'bg-slate-800 text-slate-100 border border-slate-700/50 rounded-bl-sm sm:rounded-bl-none'
+                        )}
+                        onClick={isSelf ? () => {
+                          if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) return;
+                          setLongPressedMessageId(current => (current === msg._id ? null : msg._id));
+                        } : undefined}
+                        onContextMenu={isSelf ? event => {
+                          event.preventDefault();
+                          setLongPressedMessageId(current => (current === msg._id ? null : msg._id));
+                        } : undefined}
+                      >
+                        {startsGroup && (
+                          <span className={clsx(
+                            'mb-0.5 block text-[10px] font-semibold leading-tight sm:hidden',
+                            isSelf ? 'text-orange-200' : 'text-sky-300'
+                          )}>
+                            {msg.name}
+                          </span>
+                        )}
+                        <p className={clsx('whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug', isSelf && 'md:pr-6')}>
+                          {msg.text}
+                          <span className={clsx(
+                            'ml-1 inline-block whitespace-nowrap align-bottom text-[10px] leading-none sm:hidden',
+                            isSelf ? 'text-orange-100' : 'text-slate-400'
+                          )}>
+                            {timeStr}
+                          </span>
+                        </p>
                         <span className={clsx(
-                          'mb-0.5 block text-[10px] font-semibold leading-tight sm:hidden',
-                          isSelf ? 'text-orange-200' : 'text-sky-300'
-                        )}>
-                          {msg.name}
-                        </span>
-                      )}
-                      <p className={clsx('whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug', isSelf && 'pr-6')}>
-                        {msg.text}
-                        <span className={clsx(
-                          'ml-1 inline-block whitespace-nowrap align-bottom text-[10px] leading-none sm:hidden',
+                          'mt-0.5 hidden text-right text-[10px] leading-none sm:mt-1 sm:block',
                           isSelf ? 'text-orange-100' : 'text-slate-400'
                         )}>
                           {timeStr}
                         </span>
-                      </p>
-                      <span className={clsx(
-                        'mt-0.5 hidden text-right text-[10px] leading-none sm:mt-1 sm:block',
-                        isSelf ? 'text-orange-100' : 'text-slate-400'
-                      )}>
-                        {timeStr}
-                      </span>
 
-                      {isSelf && (
+                        {isSelf && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              socket.emit('deleteMessage', { messageId: msg._id });
+                              setLongPressedMessageId(null);
+                            }}
+                            className="hidden md:block absolute top-1.5 right-1.5 z-20 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 md:group-hover/bubble:pointer-events-auto md:group-hover/bubble:opacity-100"
+                            title="Delete message"
+                            aria-label="Delete message"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      {isSelf && longPressedMessageId === msg._id && (
                         <button
-                          onClick={() => {
+                          type="button"
+                          data-chat-delete-btn
+                          onClick={(e) => {
+                            e.stopPropagation();
                             socket.emit('deleteMessage', { messageId: msg._id });
                             setLongPressedMessageId(null);
                           }}
-                          className={clsx(
-                            'absolute top-1 right-1 z-20 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 sm:top-1.5 sm:group-hover/bubble:pointer-events-auto sm:group-hover/bubble:opacity-100',
-                            longPressedMessageId === msg._id && 'pointer-events-auto opacity-100'
-                          )}
+                          className="md:hidden shrink-0 text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-1.5 transition-colors hover:bg-red-500/20"
                           title="Delete message"
+                          aria-label="Delete message"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>

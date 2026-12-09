@@ -47,10 +47,11 @@ export default function Settings() {
   useEffect(() => () => clearTimeout(photoToastTimerRef.current), []);
 
   if (!user) return null;
-  const isDemoAccount = user.isDemo === true || ['admin@demo.com', 'member@demo.com'].includes(user.email?.toLowerCase());
+  const isDemoAccount = user.isDemo === true || user.email?.toLowerCase()?.endsWith('@demo.com') === true;
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
+    if (isDemoAccount) return;
     if (!name.trim() || !email.trim()) return;
     setIsUpdatingProfile(true);
     setProfileMsg({ type: '', text: '' });
@@ -67,6 +68,7 @@ export default function Settings() {
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
+    if (isDemoAccount) return;
     setPasswordMsg({ type: '', text: '' });
 
     if (newPassword.length < 6) {
@@ -136,6 +138,7 @@ export default function Settings() {
   const handlePhotoChange = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
+    if (isDemoAccount) return;
     if (!file) return;
 
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -215,7 +218,7 @@ export default function Settings() {
             {isDemoAccount && (
               <div role="status" className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs font-medium text-slate-300 sm:text-sm">
                 <Lock className="w-4 h-4 shrink-0 text-amber-400" />
-                <span>Account name, email, and password are locked in Demo Mode.</span>
+                <span>Profile photo, name, email, and password are locked in Demo Mode.</span>
               </div>
             )}
           </header>
@@ -236,23 +239,29 @@ export default function Settings() {
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-200 sm:text-sm">Profile photo</p>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handlePhotoChange}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    disabled={isUploadingPhoto}
-                    className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {isUploadingPhoto && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    {isUploadingPhoto ? 'Uploading...' : 'Change Photo'}
-                  </button>
-                  <p className="mt-1 text-[11px] text-slate-500">JPEG, PNG, or WebP · up to 5 MB</p>
+                  {isDemoAccount ? (
+                    <p className="mt-1 text-xs text-slate-400">Profile can&apos;t be changed in demo mode.</p>
+                  ) : (
+                    <>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handlePhotoChange}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        disabled={isUploadingPhoto}
+                        className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {isUploadingPhoto && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {isUploadingPhoto ? 'Uploading...' : 'Change Photo'}
+                      </button>
+                      <p className="mt-1 text-[11px] text-slate-500">JPEG, PNG, or WebP · up to 5 MB</p>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -267,7 +276,7 @@ export default function Settings() {
                     disabled={isDemoAccount}
                     value={name}
                     onChange={e => setName(e.target.value)}
-                    className="h-10 w-full bg-slate-800 border border-slate-700 focus:border-slate-500/50 rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 outline-none transition-all placeholder-slate-600 shadow-inner"
+                    className="h-10 w-full bg-slate-800 border border-slate-700 focus:border-slate-500/50 rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 outline-none transition-all placeholder-slate-600 shadow-inner disabled:cursor-not-allowed disabled:opacity-60"
                     placeholder="Your full name"
                   />
                 </div>
@@ -280,7 +289,7 @@ export default function Settings() {
                     disabled={isDemoAccount}
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    className="h-10 w-full bg-slate-800 border border-slate-700 focus:border-slate-500/50 rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 outline-none transition-all placeholder-slate-600 shadow-inner"
+                    className="h-10 w-full bg-slate-800 border border-slate-700 focus:border-slate-500/50 rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 outline-none transition-all placeholder-slate-600 shadow-inner disabled:cursor-not-allowed disabled:opacity-60"
                     placeholder="you@example.com"
                   />
                 </div>

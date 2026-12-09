@@ -470,23 +470,23 @@ export default function AdminUsers() {
     );
 
     if (isSimple) return (
-      <div className="flex flex-wrap gap-1.5 sm:gap-1.5 w-full sm:w-auto">
+      <div className="contents md:flex md:flex-wrap md:gap-1.5">
         <button
           disabled={isLoading || isDemoLocked}
           title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => handlePromote(u)}
-          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-emerald-400 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
+          className={clsx("inline-flex flex-1 md:flex-initial items-center justify-center gap-1 rounded-lg border border-slate-700 bg-transparent px-2 py-1.5 text-[11px] font-medium whitespace-nowrap text-emerald-400 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
-          <ArrowUpCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
+          <ArrowUpCircle className="h-3 w-3 shrink-0 md:h-3.5 md:w-3.5" />
           {u.status === 'pending' ? 'Approve' : 'Promote to Member'}
         </button>
         <button
           disabled={isLoading || isDemoLocked}
           title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('block', u)}
-          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
+          className={clsx("inline-flex flex-1 md:flex-initial items-center justify-center gap-1 rounded-lg border border-red-500/30 bg-transparent px-2 py-1.5 text-[11px] font-medium whitespace-nowrap text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
-          <XCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
+          <XCircle className="h-3 w-3 shrink-0 md:h-3.5 md:w-3.5" />
           Block User
         </button>
       </div>
@@ -497,29 +497,29 @@ export default function AdminUsers() {
         disabled={isLoading || isDemoLocked}
         title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
         onClick={() => requestConfirmation('demote-admin', u)}
-        className={clsx("flex items-center justify-center gap-1.5 w-full sm:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
+        className={clsx("flex items-center justify-center gap-1 w-full md:w-auto px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
       >
-        <ShieldOff className="w-3.5 h-3.5 shrink-0 sm:w-3.5 sm:h-3.5" />
+        <ShieldOff className="w-3 h-3 shrink-0 md:w-3.5 md:h-3.5" />
         Demote Admin
       </button>
     ) : (
-      <div className="flex flex-wrap gap-1.5 sm:gap-1.5">
+      <div className="contents md:flex md:flex-wrap md:gap-1.5">
         <button
           disabled={isLoading || isDemoLocked}
           title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('make-admin', u)}
-          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
+          className={clsx("inline-flex flex-1 md:flex-initial items-center justify-center gap-1 rounded-lg border border-slate-700 bg-transparent px-2 py-1.5 text-[11px] font-medium whitespace-nowrap text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
-          <Shield className="h-3.5 w-3.5 shrink-0 sm:h-3.5 sm:w-3.5" />
+          <Shield className="h-3 w-3 shrink-0 md:h-3.5 md:w-3.5" />
           Make Admin
         </button>
         <button
           disabled={isLoading || isDemoLocked}
           title={isDemoLocked ? 'Disabled in Demo Mode' : undefined}
           onClick={() => requestConfirmation('block', u)}
-          className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-transparent px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
+          className={clsx("inline-flex flex-1 md:flex-initial items-center justify-center gap-1 rounded-lg border border-red-500/30 bg-transparent px-2 py-1.5 text-[11px] font-medium whitespace-nowrap text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", isDemoLocked && 'opacity-50 cursor-not-allowed')}
         >
-          <XCircle className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
+          <XCircle className="h-3 w-3 shrink-0 md:h-3.5 md:w-3.5" />
           Block User
         </button>
       </div>
@@ -541,9 +541,9 @@ export default function AdminUsers() {
         disabled={isLoading || demoMode}
         title={demoMode ? 'Disabled in Demo Mode' : (u.canAccessChat ? 'Revoke chat access' : 'Allow chat access')}
         onClick={() => handleToggleChat(u)}
-        className={clsx("inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-transparent px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:h-8 sm:px-2.5 sm:text-[13px] sm:gap-1.5", demoMode && 'opacity-50 cursor-not-allowed')}
+        className={clsx("inline-flex flex-1 md:flex-initial items-center justify-center gap-1 rounded-lg border border-slate-700 bg-transparent px-2 py-1.5 text-[11px] font-medium whitespace-nowrap text-slate-200 hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed md:h-8 md:px-2.5 md:text-[13px] md:gap-1.5", demoMode && 'opacity-50 cursor-not-allowed')}
       >
-        <MessageSquare className="h-3.5 w-3.5 shrink-0 sm:h-3.5 sm:w-3.5" />
+        <MessageSquare className="h-3 w-3 shrink-0 md:h-3.5 md:w-3.5" />
         {u.canAccessChat ? "Revoke Chat" : "Allow Chat"}
       </button>
     );
@@ -853,7 +853,7 @@ export default function AdminUsers() {
                         <StatusBadge status={u.status} role={u.role} />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-1" title={demoMode ? 'Disabled in Demo Mode' : undefined}>
+                      <div className="flex items-center gap-1.5 w-full pt-1" title={demoMode ? 'Disabled in Demo Mode' : undefined}>
                         <ChatAccessButton u={u} />
                         <ActionButton u={u} />
                       </div>

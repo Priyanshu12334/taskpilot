@@ -194,11 +194,11 @@ export default function Team() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.18),transparent_55%),radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.07),transparent_50%)]"
       />
-      <main className="relative z-10 min-h-screen flex-1 pt-20 sm:h-full sm:min-h-0 sm:overflow-y-auto no-scrollbar sm:pt-0" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
-        <div className="w-full max-w-5xl p-4 sm:p-8 lg:p-12">
+      <main className="relative z-10 min-h-screen flex-1 pt-40 p-5 sm:h-full sm:min-h-0 sm:overflow-y-auto no-scrollbar sm:pt-8 sm:px-8 lg:px-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+        <div className="mx-auto w-full max-w-7xl">
           <header className="mb-6">
-            <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">Team</h1>
-            <p className="mt-1 text-xs text-slate-400 sm:text-sm">People in your workspace.</p>
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Team</h1>
+            <p className="mt-1 text-xs font-medium text-slate-400 sm:text-sm">People in your workspace.</p>
           </header>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-xl sm:p-6">

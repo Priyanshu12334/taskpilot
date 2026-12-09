@@ -2,6 +2,7 @@ const ADMIN_ID = 'demo-admin-local';
 const MEMBER_ID = 'demo-member-local';
 const ROHIT_ID = 'demo-rohit-local';
 export const DEMO_CHAT_STORAGE_KEY = 'taskpilot_demo_messages';
+export const DEMO_DELETED_CHAT_STORAGE_KEY = 'taskpilot_demo_deleted_messages';
 export const DEMO_CHAT_TTL_MS = 12 * 60 * 1000;
 export const DEMO_SEED_VERSION = 'v2_2027';
 const seedUsers = () => [
@@ -45,14 +46,75 @@ const normalizeDemoChatMessage = message => {
     timestamp: message?.timestamp || createdAt,
   };
 };
+const getDemoMessageKey = (message) => {
+  if (!message) return '';
+  return message.isSeeded
+    ? `seed:${message.senderName || message.name}:${message.text ?? message.content ?? ''}`
+    : String(message.clientMessageId || message._id || '');
+};
+
+const readDeletedDemoMessageKeys = () => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DEMO_DELETED_CHAT_STORAGE_KEY) || '[]');
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const isDemoMessageDeleted = (message, deletedKeys) => {
+  if (!message || !deletedKeys || deletedKeys.size === 0) return false;
+  const id = message._id != null ? String(message._id) : '';
+  const clientId = message.clientMessageId != null ? String(message.clientMessageId) : '';
+  const seedKey = message.isSeeded
+    ? `seed:${message.senderName || message.name}:${message.text ?? message.content ?? ''}`
+    : '';
+  return Boolean(
+    (id && deletedKeys.has(id))
+    || (clientId && deletedKeys.has(clientId))
+    || (seedKey && deletedKeys.has(seedKey))
+  );
+};
+
+export const deleteDemoChatMessage = (messageId, currentMessages = null) => {
+  const targetId = String(messageId || '');
+  if (!targetId) return currentMessages || readDemoChatMessages();
+  const existing = Array.isArray(currentMessages) ? currentMessages : readDemoChatMessages();
+  const deletedKeys = readDeletedDemoMessageKeys();
+  deletedKeys.add(targetId);
+
+  const matched = existing.find(
+    (msg) => String(msg?._id) === targetId || String(msg?.clientMessageId) === targetId
+  );
+  if (matched) {
+    if (matched._id != null) deletedKeys.add(String(matched._id));
+    if (matched.clientMessageId != null) deletedKeys.add(String(matched.clientMessageId));
+    if (matched.isSeeded) {
+      deletedKeys.add(getDemoMessageKey(matched));
+    }
+  }
+
+  try {
+    localStorage.setItem(DEMO_DELETED_CHAT_STORAGE_KEY, JSON.stringify([...deletedKeys]));
+  } catch { /* Storage may be unavailable. */ }
+
+  const remaining = existing.filter(
+    (msg) => String(msg?._id) !== targetId
+      && String(msg?.clientMessageId) !== targetId
+      && !isDemoMessageDeleted(msg, deletedKeys)
+  );
+  try {
+    localStorage.setItem(DEMO_CHAT_STORAGE_KEY, JSON.stringify(remaining));
+  } catch { /* Storage may be unavailable. */ }
+  return remaining;
+};
+
 export const mergeDemoChatMessages = (...groups) => {
   const byKey = new Map();
   for (const message of groups.flat()) {
     if (!message) continue;
     const normalized = normalizeDemoChatMessage(message);
-    const key = normalized.isSeeded
-      ? `seed:${normalized.senderName}:${normalized.text}`
-      : normalized.clientMessageId || normalized._id;
+    const key = getDemoMessageKey(normalized);
     byKey.set(String(key), { ...(byKey.get(String(key)) || {}), ...normalized });
   }
   return [...byKey.values()].sort((first, second) => new Date(first.createdAt) - new Date(second.createdAt));
@@ -68,23 +130,29 @@ export const readDemoChatMessages = () => {
     }
   } catch { stored = []; }
   const now = Date.now();
+  const deletedKeys = readDeletedDemoMessageKeys();
   const fresh = stored.filter(message => {
+    if (isDemoMessageDeleted(message, deletedKeys)) return false;
     if (message?.isSeeded === true) return true;
     const raw = message?.createdAt || message?.timestamp;
     const date = raw ? new Date(raw) : null;
     return Boolean(date && !Number.isNaN(date.getTime()) && now - date.getTime() <= DEMO_CHAT_TTL_MS);
   });
-  const merged = mergeDemoChatMessages(seededDemoChatMessages(), fresh);
+  const seeded = seededDemoChatMessages().filter(message => !isDemoMessageDeleted(message, deletedKeys));
+  const merged = mergeDemoChatMessages(seeded, fresh);
   try { localStorage.setItem(DEMO_CHAT_STORAGE_KEY, JSON.stringify(merged)); } catch { /* Storage may be unavailable. */ }
   return merged;
 };
 export const writeDemoChatMessages = messages => {
+  const deletedKeys = readDeletedDemoMessageKeys();
   const fresh = (messages || []).filter(message => {
+    if (isDemoMessageDeleted(message, deletedKeys)) return false;
     if (message?.isSeeded === true) return true;
     const date = new Date(message?.createdAt || message?.timestamp || '');
     return !Number.isNaN(date.getTime()) && Date.now() - date.getTime() <= DEMO_CHAT_TTL_MS;
   });
-  const merged = mergeDemoChatMessages(seededDemoChatMessages(), fresh);
+  const seeded = seededDemoChatMessages().filter(message => !isDemoMessageDeleted(message, deletedKeys));
+  const merged = mergeDemoChatMessages(seeded, fresh);
   localStorage.setItem(DEMO_CHAT_STORAGE_KEY, JSON.stringify(merged));
   return merged;
 };
@@ -182,6 +250,8 @@ export const readDemoData = () => {
     if (data.demoResetDeadline && Date.now() > data.demoResetDeadline) {
       const clean = seededData();
       localStorage.setItem('taskpilotDemoData', JSON.stringify(clean));
+      localStorage.removeItem(DEMO_DELETED_CHAT_STORAGE_KEY);
+      localStorage.removeItem(DEMO_CHAT_STORAGE_KEY);
       const session = JSON.parse(localStorage.getItem('userInfo') || 'null');
       const defaultUser = clean.users.find(user => user.email === session?.email);
       if (session?.isDemo && defaultUser) localStorage.setItem('userInfo', JSON.stringify({ ...defaultUser, token: session.token, isDemo: true, chatJoinedAt: session.chatJoinedAt }));

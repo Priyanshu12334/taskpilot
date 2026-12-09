@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { readDemoData, readDemoChatMessages, writeDemoChatMessages, mergeDemoChatMessages, markDemoModified } from '../utils/demoSession';
+import { readDemoData, readDemoChatMessages, writeDemoChatMessages, mergeDemoChatMessages, deleteDemoChatMessage, markDemoModified } from '../utils/demoSession';
 
 const configuredApiUrl =
   import.meta.env.MODE === 'development'
@@ -220,6 +220,11 @@ api.interceptors.request.use(
               result = mergeDemoChatMessages(readDemoChatMessages(), [msg]).find(message => message.clientMessageId === clientMessageId);
               writeDemoChatMessages(mergeDemoChatMessages(readDemoChatMessages(), [result]));
             }
+            else if (/^\/messages\/[^/]+$/.test(path) && method === 'delete') {
+              const deletedId = decodeURIComponent(path.split('/')[2] || '');
+              deleteDemoChatMessage(deletedId);
+              result = { success: true, deletedId };
+            }
             else if (path === '/auth/me') result = JSON.parse(localStorage.getItem('userInfo') || '{}');
             const isDemoMutation = (
               (path === '/tasks' && method === 'post')
@@ -227,6 +232,7 @@ api.interceptors.request.use(
               || (/^\/user\/[^/]+\/(role|chat-access)$/.test(path) && method === 'patch')
               || (/^\/admin\/(promote-user|block-user|unblock-user)\/[^/]+$/.test(path) && ['put', 'patch'].includes(method))
               || (path === '/messages' && method === 'post')
+              || (/^\/messages\/[^/]+$/.test(path) && method === 'delete')
               || (path === '/support' && method === 'post')
               || (/^\/support\/[^/]+(?:\/(?:read|resolve|reply))?$/.test(path) && ['patch', 'post', 'delete'].includes(method))
             );

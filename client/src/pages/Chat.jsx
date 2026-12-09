@@ -9,9 +9,11 @@ import {
   readDemoChatMessages,
   writeDemoChatMessages,
   mergeDemoChatMessages,
+  deleteDemoChatMessage,
   DEMO_CHAT_STORAGE_KEY,
   markDemoModified,
 } from '../utils/demoSession';
+import { toast } from '../utils/toast';
 import clsx from 'clsx';
 import UserAvatar from '../components/UserAvatar';
 import LogoutOverlay from '../components/LogoutOverlay';
@@ -93,7 +95,7 @@ export default function Chat() {
 
   const messageListRef = useRef(null);
   const deleteMessageTimerRef = useRef(null);
-  const [longPressedMessageId, setLongPressedMessageId] = useState(null);
+  const [selectedMessageId, setSelectedMessageId] = useState(null);
   
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
@@ -191,14 +193,16 @@ export default function Chat() {
 
     const handleMessageDeleted = (messageId) => {
       if (isDemoChatUser) {
-        const next = writeDemoChatMessages(readDemoChatMessages().filter(msg => msg._id !== messageId && msg.clientMessageId !== messageId));
-        setMessages(next);
-        cachedMessages = next;
-        cachedMessagesAt = Date.now();
+        setMessages((prev) => {
+          const next = deleteDemoChatMessage(messageId, prev);
+          cachedMessages = next;
+          cachedMessagesAt = Date.now();
+          return next;
+        });
         return;
       }
       setMessages((prev) => {
-        const next = prev.filter(msg => msg._id !== messageId);
+        const next = prev.filter((msg) => String(msg._id) !== String(messageId));
         cachedMessages = next;
         cachedMessagesAt = Date.now();
         return next;
@@ -347,14 +351,14 @@ export default function Chat() {
   }, [messages, typingUser]);
 
   useEffect(() => {
-    if (!longPressedMessageId) return undefined;
+    if (!selectedMessageId) return undefined;
     const handleOutsideClick = (event) => {
       if (event.target.closest('[data-chat-bubble], [data-chat-delete-btn]')) return;
-      setLongPressedMessageId(null);
+      setSelectedMessageId(null);
     };
     document.addEventListener('click', handleOutsideClick);
     return () => document.removeEventListener('click', handleOutsideClick);
-  }, [longPressedMessageId]);
+  }, [selectedMessageId]);
 
   useEffect(() => () => {
     if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
@@ -420,6 +424,39 @@ export default function Chat() {
     socket.emit('stopTyping');
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
+    }
+  };
+
+  const handleDeleteMessage = async (messageId) => {
+    if (!messageId) return;
+    try {
+      const res = await api.delete(`/messages/${encodeURIComponent(messageId)}`);
+      const deletedId = res?.data?.deletedId || messageId;
+
+      if (isDemoChatUser) {
+        deleteDemoChatMessage(messageId);
+        if (String(deletedId) !== String(messageId)) {
+          deleteDemoChatMessage(deletedId);
+        }
+        const demoData = readDemoData();
+        if (demoData) markDemoModified(demoData);
+      }
+
+      setMessages((prev) => {
+        const next = prev.filter(
+          (m) => String(m._id) !== String(deletedId)
+            && String(m._id) !== String(messageId)
+            && String(m.clientMessageId) !== String(deletedId)
+            && String(m.clientMessageId) !== String(messageId)
+        );
+        cachedMessages = next;
+        cachedMessagesAt = Date.now();
+        return next;
+      });
+      setSelectedMessageId(null);
+    } catch (error) {
+      console.error('Failed to delete message:', error);
+      toast.error(error?.response?.data?.message || 'Failed to delete message. Please try again.');
     }
   };
 
@@ -508,7 +545,7 @@ export default function Chat() {
 
               return (
                 <div
-                  key={idx}
+                  key={msg._id || msg.clientMessageId || idx}
                   className={clsx(
                     'flex max-w-[80%] sm:max-w-[75%] items-end gap-2 group',
                     isSelf ? 'ml-auto flex-row-reverse' : 'mr-auto',
@@ -530,7 +567,7 @@ export default function Chat() {
                         {msg.name}
                       </span>
                     )}
-                    <div className={clsx('flex items-center gap-1.5', isSelf ? 'flex-row-reverse' : 'flex-row')}>
+                    <div className={clsx('group/msg flex items-center gap-1.5', isSelf ? 'flex-row-reverse' : 'flex-row')}>
                       <div
                         data-chat-bubble
                         className={clsx(
@@ -539,13 +576,14 @@ export default function Chat() {
                             ? 'bg-orange-700 text-white rounded-br-sm sm:rounded-br-none cursor-pointer md:cursor-auto'
                             : 'bg-slate-800 text-slate-100 border border-slate-700/50 rounded-bl-sm sm:rounded-bl-none'
                         )}
-                        onClick={isSelf ? () => {
+                        onClick={isSelf ? (e) => {
                           if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) return;
-                          setLongPressedMessageId(current => (current === msg._id ? null : msg._id));
+                          e.stopPropagation();
+                          setSelectedMessageId(current => (current === msg._id ? null : msg._id));
                         } : undefined}
                         onContextMenu={isSelf ? event => {
                           event.preventDefault();
-                          setLongPressedMessageId(current => (current === msg._id ? null : msg._id));
+                          setSelectedMessageId(current => (current === msg._id ? null : msg._id));
                         } : undefined}
                       >
                         {startsGroup && (
@@ -556,7 +594,7 @@ export default function Chat() {
                             {msg.name}
                           </span>
                         )}
-                        <p className={clsx('whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug', isSelf && 'md:pr-6')}>
+                        <p className="whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug">
                           {msg.text}
                           <span className={clsx(
                             'ml-1 inline-block whitespace-nowrap align-bottom text-[10px] leading-none sm:hidden',
@@ -572,33 +610,23 @@ export default function Chat() {
                           {timeStr}
                         </span>
 
-                        {isSelf && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              socket.emit('deleteMessage', { messageId: msg._id });
-                              setLongPressedMessageId(null);
-                            }}
-                            className="hidden md:block absolute top-1.5 right-1.5 z-20 rounded-full p-1 text-white/70 opacity-0 pointer-events-none transition-all duration-150 hover:bg-black/20 hover:text-red-300 md:group-hover/bubble:pointer-events-auto md:group-hover/bubble:opacity-100"
-                            title="Delete message"
-                            aria-label="Delete message"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
                       </div>
 
-                      {isSelf && longPressedMessageId === msg._id && (
+                      {isSelf && (
                         <button
                           type="button"
                           data-chat-delete-btn
+                          onTouchStart={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
-                            socket.emit('deleteMessage', { messageId: msg._id });
-                            setLongPressedMessageId(null);
+                            handleDeleteMessage(msg._id);
                           }}
-                          className="md:hidden shrink-0 text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-1.5 transition-colors hover:bg-red-500/20"
+                          className={clsx(
+                            'shrink-0 text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-1.5 transition-all duration-150 hover:bg-red-500/20',
+                            selectedMessageId === msg._id
+                              ? 'inline-flex items-center justify-center opacity-100 pointer-events-auto'
+                              : 'hidden md:inline-flex md:items-center md:justify-center md:opacity-0 md:pointer-events-none md:group-hover/msg:opacity-100 md:group-hover/msg:pointer-events-auto md:focus-visible:opacity-100 md:focus-visible:pointer-events-auto'
+                          )}
                           title="Delete message"
                           aria-label="Delete message"
                         >

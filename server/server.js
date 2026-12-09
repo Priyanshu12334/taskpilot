@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 const dotenv = require('dotenv');
 dotenv.config();
@@ -126,6 +127,79 @@ const emitToEligibleChatSockets = async (event, payload, eventTime, excludeSocke
   }
 };
 
+const deleteChatMessageForUser = async (user, rawMessageId) => {
+  const messageId = typeof rawMessageId === 'string' ? rawMessageId.trim() : String(rawMessageId || '').trim();
+  if (!messageId) {
+    return { status: 400, error: 'Message ID is required.' };
+  }
+
+  const demo = isDemoUser(user);
+  if (demo) {
+    await cleanupStaleDemoSandbox();
+  }
+
+  const isObjectId = mongoose.Types.ObjectId.isValid(messageId);
+  let message = null;
+
+  if (isObjectId) {
+    message = await Message.findOne({
+      $or: [{ _id: messageId }, ...(demo ? [{ clientMessageId: messageId }] : [])],
+      ...getDemoDataFilter(user),
+    });
+  } else if (demo) {
+    message = await Message.findOne({
+      clientMessageId: messageId,
+      isDemo: true,
+    });
+  } else {
+    return { status: 400, error: 'Invalid message ID.' };
+  }
+
+  if (demo) {
+    if (message) {
+      await Message.deleteOne({ _id: message._id, isDemo: true });
+    }
+    await markDemoSandboxModified(user);
+
+    const room = getTeamChatRoom(user);
+    const emittedIds = new Set([messageId]);
+    if (message?._id) emittedIds.add(message._id.toString());
+    if (message?.clientMessageId) emittedIds.add(message.clientMessageId);
+
+    for (const idToEmit of emittedIds) {
+      await emitToEligibleChatSockets('messageDeleted', idToEmit, new Date(), undefined, room);
+    }
+
+    return {
+      status: 200,
+      deletedId: message?._id ? message._id.toString() : messageId,
+    };
+  }
+
+  if (!message) {
+    return { status: 404, error: 'Message not found.' };
+  }
+
+  const isAdmin = user.role?.toLowerCase() === 'admin';
+  const joinedAt = user.chatJoinedAt;
+  const isInVisibleHistory = isAdmin || !joinedAt || message.createdAt >= joinedAt;
+
+  if (message.user.toString() !== user._id.toString() || !isInVisibleHistory) {
+    return { status: 403, error: 'Not authorized to delete this message.' };
+  }
+
+  await Message.findOneAndDelete({
+    _id: message._id,
+    ...getDemoDataFilter(user),
+  });
+  await emitToEligibleChatSockets('messageDeleted', message._id.toString(), new Date(), undefined, getTeamChatRoom(user));
+
+  return {
+    status: 200,
+    deletedId: message._id.toString(),
+  };
+};
+
 io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
@@ -221,28 +295,11 @@ io.on('connection', async (socket) => {
     }
   });
 
-  socket.on('deleteMessage', async ({ messageId }) => {
+  socket.on('deleteMessage', async ({ messageId } = {}) => {
     try {
       const sender = await getCurrentChatUser(socket);
       if (!sender) return;
-      if (isDemoUser(sender)) await cleanupStaleDemoSandbox();
-
-      const message = await Message.findOne({ _id: messageId, ...getDemoDataFilter(sender) });
-      const isAdmin = sender.role?.toLowerCase() === 'admin';
-      const joinedAt = sender.chatJoinedAt;
-      const isInVisibleHistory = isAdmin || !joinedAt || message?.createdAt >= joinedAt;
-      if (
-        message
-        && message.user.toString() === sender._id.toString()
-        && isInVisibleHistory
-      ) {
-        await Message.findOneAndDelete({
-          _id: messageId,
-          ...getDemoDataFilter(sender),
-        });
-        if (isDemoUser(sender)) await markDemoSandboxModified(sender);
-        await emitToEligibleChatSockets('messageDeleted', messageId, new Date(), undefined, getTeamChatRoom(sender));
-      }
+      await deleteChatMessageForUser(sender, messageId);
     } catch (error) {
       console.error("Message delete error:", error);
     }
@@ -418,6 +475,18 @@ app.post('/api/messages', protect, teamChatAccess, async (req, res) => {
     };
     await emitToEligibleChatSockets('receiveMessage', payload, created.createdAt, undefined, getTeamChatRoom(req.user));
     return res.status(201).json(payload);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+app.delete('/api/messages/:id', protect, teamChatAccess, async (req, res) => {
+  try {
+    const result = await deleteChatMessageForUser(req.user, req.params.id);
+    if (result.error) {
+      return res.status(result.status).json({ message: result.error });
+    }
+    return res.status(200).json({ success: true, deletedId: result.deletedId });
   } catch (error) {
     return res.status(500).json({ message: error.message });
   }

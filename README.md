@@ -2,6 +2,12 @@
 
 TaskPilot is a full-stack application for team collaboration and task management. Admin can create tasks, assign them to team members, track progress, and communicate through real-time team chat.
 
+## 🚀 Live Demo (No Sign-Up Required)
+
+👉 **[Try TaskPilot Live](https://taskpilot-ivory.vercel.app)**
+
+* **One-Click Role Switching:** Use the **Demo Admin** or **Demo Member** buttons directly on the landing page to explore both dashboards instantly.
+
 ## Landing Page
 ![TaskPilot Landing Page](screenshots/landing-page.png)
 
@@ -172,5 +178,6 @@ docker compose down
 Priyanshu Suyal
 
 * Linkedin: https://www.linkedin.com/in/priyanshu-suyal-5732b224a
+* GitHub: https://github.com/Priyanshu12334
 * Portfolio: https://portfolio-ten-blond-87.vercel.app
  

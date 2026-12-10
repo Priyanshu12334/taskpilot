@@ -334,9 +334,9 @@ export default function Chat() {
     const sync = () => {
       const el = document.querySelector('[data-chat-shell]');
       if (el) el.style.height = `${vv.height}px`;
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       const list = messageListRef.current;
-      if (list) list.scrollTop = list.scrollHeight;
+      if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'instant' });
     };
     vv.addEventListener('resize', sync);
     vv.addEventListener('scroll', sync);
@@ -539,9 +539,13 @@ export default function Chat() {
               const startsGroup = idx === 0
                 || (messages[idx - 1].senderId || messages[idx - 1].user?._id || messages[idx - 1].user)?.toString()
                   !== (msg.senderId || msg.user?._id || msg.user)?.toString();
-              const timeStr = getSafeMessageDate(msg).toLocaleTimeString([], {
-                hour: '2-digit', minute: '2-digit'
-              });
+              const timeStr = getSafeMessageDate(msg)
+                .toLocaleTimeString([], {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                  hour12: true,
+                })
+                .replace(/\b(a\.?m\.?|p\.?m\.?)\b/i, period => period.replace(/\./g, '').toUpperCase());
 
               return (
                 <div
@@ -594,21 +598,17 @@ export default function Chat() {
                             {msg.name}
                           </span>
                         )}
-                        <p className="whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug">
-                          {msg.text}
+                        <div className="flex flex-wrap items-end gap-x-2.5 gap-y-1">
+                          <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug">
+                            {msg.text}
+                          </p>
                           <span className={clsx(
-                            'ml-1 inline-block whitespace-nowrap align-bottom text-[10px] leading-none sm:hidden',
+                            'ml-auto self-end whitespace-nowrap text-[10px] opacity-75 leading-none',
                             isSelf ? 'text-orange-100' : 'text-slate-400'
                           )}>
                             {timeStr}
                           </span>
-                        </p>
-                        <span className={clsx(
-                          'mt-0.5 hidden text-right text-[10px] leading-none sm:mt-1 sm:block',
-                          isSelf ? 'text-orange-100' : 'text-slate-400'
-                        )}>
-                          {timeStr}
-                        </span>
+                        </div>
 
                       </div>
 
@@ -655,7 +655,7 @@ export default function Chat() {
               type="text"
               value={inputMessage}
               onChange={handleInputChange}
-              onFocus={() => { const list = messageListRef.current; if (list) list.scrollTop = list.scrollHeight; }}
+              onFocus={() => { const list = messageListRef.current; if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'instant' }); }}
               placeholder="Type your message..."
               className="flex-1 h-11 rounded-xl border border-slate-700/70 bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none focus:outline-none focus-visible:outline-none focus:border-slate-600 focus:ring-0 transition-colors md:bg-[#141516] md:border md:border-white/[0.06] md:focus:border-white/[0.06] md:focus:outline-none md:focus:ring-0 md:rounded-2xl md:h-12 text-neutral-100 placeholder:text-neutral-400 sm:bg-transparent sm:border-slate-700/70 sm:focus:border-slate-600 sm:rounded-3xl sm:px-4 sm:py-3 sm:placeholder:text-sm sm:font-medium sm:text-slate-200"
             />

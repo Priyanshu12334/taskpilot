@@ -96,8 +96,8 @@ export default function Login() {
       />
       <section className="relative z-10 w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/60 p-7 shadow-xl backdrop-blur no-scrollbar sm:p-9">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-800">
-            <span className="text-xs font-black tracking-widest text-white">T<span className="text-emerald-400">P</span></span>
+          <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-lg font-extrabold tracking-tighter leading-none select-none">
+            <span className="text-white">T</span><span className="text-emerald-400">P</span>
           </div>
           <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-400">Login to your TaskPilot account</p>

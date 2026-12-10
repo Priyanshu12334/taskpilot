@@ -7,14 +7,29 @@
   to { opacity: 1; }
 }
 
-html {
-  scroll-behavior: auto !important;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  main,
+  .overflow-y-auto {
+    scroll-behavior: smooth;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
+  html,
+  main,
+  .overflow-y-auto {
     scroll-behavior: auto;
   }
+}
+
+main,
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 @layer base {

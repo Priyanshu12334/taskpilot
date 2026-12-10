@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLoader from './components/AppLoader';
 import AppToastViewport from './components/AppToastViewport';
 import PageLoadingSkeleton from './components/PageLoadingSkeleton';
+import ScrollToTop from './components/ScrollToTop';
 import AuthenticatedLayout from './components/AuthenticatedLayout';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
@@ -111,6 +112,7 @@ function App() {
 
   return (
     <>
+      <ScrollToTop />
       <AppToastViewport />
       {!isInitialLoading && (
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>

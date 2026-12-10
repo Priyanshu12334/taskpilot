@@ -30,12 +30,13 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
     <>
       <div className={clsx(
         "w-9 h-9 flex items-center justify-center rounded-lg transition duration-200 group-hover:scale-110 shrink-0",
-        isActive ? "text-white" : "text-slate-400 group-hover:text-white"
+        isActive ? "text-white" : "text-slate-400 group-hover:text-slate-200"
       )}>
         <Icon className="w-5 h-5 shrink-0" />
       </div>
       <span className={clsx(
         "flex-1 min-w-0 text-[13px] font-medium tracking-wide text-left overflow-hidden whitespace-nowrap transition-opacity duration-200 ease-in-out motion-reduce:transition-none",
+        isActive ? "text-white" : "text-slate-400 group-hover:text-slate-200",
         collapsed ? "opacity-0" : "opacity-100"
       )}>{label}</span>
       {badgeCount > 0 && (
@@ -110,7 +111,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
             'group flex items-center w-full py-1.5 rounded-xl transition-colors duration-200 select-none border-l-1 border-transparent gap-2.5 px-3',
             isActive
               ? 'bg-gradient-to-r from-white/5 to-transparent text-white border-l-white/5 shadow-sm'
-              : 'text-slate-300 hover:text-white hover:bg-white/5'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
           )
         }
       >
@@ -125,16 +126,18 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
   <div className="flex flex-col h-full">
     {/* Header / Logo */}
     <div className={clsx(
-      "mb-7 px-2",
-      collapsed ? "flex flex-col items-center gap-3 px-0" : "flex items-center justify-between"
+      "mb-7",
+      collapsed ? "flex flex-col items-center gap-3 px-0" : "flex items-center justify-between",
+      mobileDrawer ? "px-3" : "px-2"
     )}>
       <div className={clsx("flex min-w-0 items-center group", mobileDrawer && "gap-2", collapsed ? "w-full justify-center" : "flex-1")}>
         <div className={clsx(
-          "relative h-9 shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-in-out motion-reduce:transition-none",
-          collapsed || mobileDrawer ? "w-9 opacity-100" : "w-0 opacity-0"
+          "relative flex h-9 shrink-0 items-center overflow-hidden transition-[width,opacity] duration-200 ease-in-out motion-reduce:transition-none",
+          collapsed || mobileDrawer ? "w-7 sm:w-9 opacity-100" : "w-0 opacity-0"
         )} aria-hidden={!collapsed && !mobileDrawer}>
-          <div className="absolute inset-0 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-          <img src="/favicon.svg" alt="" className="relative h-9 w-9 rounded-full border border-slate-800/50 object-cover shadow-lg shadow-black/50 transition-transform group-hover:scale-105" />
+          <span aria-hidden="true" className="relative inline-flex h-7 w-7 shrink-0 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-xs sm:text-sm font-extrabold tracking-tighter leading-none select-none transition-transform group-hover:scale-105">
+            <span className="text-white">T</span><span className="text-emerald-400">P</span>
+          </span>
         </div>
         <div
           aria-hidden={collapsed}
@@ -143,7 +146,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
             collapsed ? "w-0 opacity-0" : "w-32 opacity-100"
           )}
         >
-          <h2 className="text-xl tracking-tight text-white">
+          <h2 className="text-xl leading-none tracking-tight text-white">
             Task<span className="font-bold text-emerald-500">Pilot</span>
           </h2>
         </div>
@@ -337,7 +340,9 @@ export default function Sidebar() {
             "flex min-w-0 items-center gap-1 transition-opacity duration-200 motion-reduce:transition-none",
             open ? "pointer-events-none opacity-0" : "opacity-100"
           )} aria-hidden={open}>
-            <img src="/favicon.svg" alt="" aria-hidden="true" className="hidden lg:inline-flex h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+            <span aria-hidden="true" className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-sm font-extrabold tracking-tighter leading-none select-none">
+              <span className="text-white">T</span><span className="text-emerald-400">P</span>
+            </span>
             <h2 className="whitespace-nowrap text-xl font-semibold tracking-tight text-white">
               Task<span className="font-bold text-emerald-500">Pilot</span>
             </h2>

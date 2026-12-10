@@ -765,10 +765,10 @@ export default function ContactUs({ supportInboxOnly = false }) {
 
         {!supportInboxOnly && <>
         {/* SEND US A MESSAGE & CONTACT INFORMATION GRID */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12 items-stretch">
-          {/* Contact Form Column (2 Cols on Desktop) */}
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col h-full">
-            <div className="mb-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-12 items-stretch w-full lg:max-w-5xl lg:mx-auto">
+          {/* Contact Form Column (7 of 12 Cols on Desktop) */}
+          <div className="lg:col-span-7 bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col h-full justify-between">
+            <div className="mb-5">
               <h2 className="text-lg font-bold text-white mb-1 sm:text-xl">Send Us a Message</h2>
               <p className="text-xs text-slate-400 font-medium">Describe your issue or question and our team will review it.</p>
               {isPendingUser && (
@@ -796,7 +796,7 @@ export default function ContactUs({ supportInboxOnly = false }) {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-3.5">
                 {error && (
                   <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm font-medium">
                     {error}
@@ -875,11 +875,11 @@ export default function ContactUs({ supportInboxOnly = false }) {
                   </label>
                   <textarea
                     required
-                    rows={4}
+                    rows={3}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Provide details about your query or feedback..."
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors resize-none"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 min-h-[96px] text-sm font-medium text-slate-200 focus:border-slate-500/50 outline-none transition-colors resize-none"
                   />
                 </div>
 
@@ -905,9 +905,9 @@ export default function ContactUs({ supportInboxOnly = false }) {
           </div>
 
           {/* CONTACT INFORMATION CARD */}
-          <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col items-stretch h-full">
+          <div className="lg:col-span-5 bg-slate-900 border border-slate-700/50 rounded-2xl p-5 shadow-lg flex flex-col items-stretch h-full justify-between">
             <div className="w-full">
-              <h2 className="text-lg font-bold text-white mb-4 sm:text-xl">Get in touch</h2>
+              <h2 className="text-lg font-bold text-white mb-3.5 sm:text-xl">Get in touch</h2>
 
 
               {/* Contact Links */}

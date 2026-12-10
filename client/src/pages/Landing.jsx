@@ -111,8 +111,10 @@ export default function Landing() {
       {/* Full-Width Sticky Navbar */}
       <header className="sticky top-0 inset-x-0 z-50 w-full bg-gradient-to-b from-slate-900 via-slate-900/95 to-slate-900/0 backdrop-blur-sm">
         <nav className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex items-center justify-between">
-          <div className="flex items-center gap-1">
-            <img src="/favicon.svg" alt="" aria-hidden="true" className="hidden lg:inline-flex h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
+          <div className="flex items-center gap-2.5">
+            <span aria-hidden="true" className="hidden lg:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-base font-extrabold tracking-tighter leading-none select-none">
+              <span className="text-white">T</span><span className="text-emerald-400">P</span>
+            </span>
             <h2 className="text-xl font-semibold sm:text-2xl tracking-tight text-white">Task<span className="font-bold text-emerald-500">Pilot</span></h2>
           </div>
           <div className="flex items-center gap-4">
@@ -161,7 +163,7 @@ export default function Landing() {
             data-delay="140"
           >
             <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-700 bg-slate-800 px-5 py-2.5 text-xs font-semibold text-white transition-all hover:bg-slate-700 active:scale-95 sm:px-6 sm:py-3 sm:text-base shrink-0">
+              <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-full border border-transparent bg-[linear-gradient(135deg,#262626,#121212)] px-5 py-2.5 text-xs font-semibold text-white transition-all hover:bg-[linear-gradient(135deg,#323232,#1c1c1c)] active:scale-95 sm:px-6 sm:py-3 sm:text-base shrink-0">
                 Get Started
                 <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 opacity-80" />
               </Link>
@@ -425,8 +427,10 @@ export default function Landing() {
           <div className="flex flex-col items-center justify-between gap-6 text-center lg:flex-row lg:text-left">
             <div className="flex min-w-0 flex-col items-center gap-2 sm:flex-row lg:items-center">
               <div className="flex items-center gap-2">
-                <img src="/favicon.svg" alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-full border border-slate-700/50 object-cover shadow-lg shadow-black/50" />
-                <span className="text-lg tracking-tight text-white max-[380px]:hidden">
+                <span aria-hidden="true" className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-xs sm:text-sm font-extrabold tracking-tighter leading-none select-none">
+                  <span className="text-white">T</span><span className="text-emerald-400">P</span>
+                </span>
+                <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
                   Task<span className="font-bold text-emerald-500">Pilot</span>
                 </span>
               </div>

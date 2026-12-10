@@ -1043,15 +1043,9 @@ export default function Dashboard({ manageTasks = false }) {
     setSelectedWorkloadMember(isDeselecting ? null : member);
     if (!isDeselecting) {
       requestAnimationFrame(() => {
-        const sectionEl = allTasksSectionRef.current;
-        if (!sectionEl) return;
-        const rect = sectionEl.getBoundingClientRect();
-        const containerBottom = mainContentRef.current
-          ? mainContentRef.current.getBoundingClientRect().bottom
-          : window.innerHeight;
-        if (rect.top > containerBottom - 220) {
-          sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        setTimeout(() => {
+          allTasksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
       });
     }
   };
@@ -2646,7 +2640,7 @@ export default function Dashboard({ manageTasks = false }) {
           )}
 
           {/* Task List Section */}
-          <div ref={allTasksSectionRef} className="w-full scroll-mt-6">
+          <div ref={allTasksSectionRef} className="w-full scroll-mt-20">
             <div className="bg-slate-900/80 border border-slate-700/40 rounded-2xl p-4 sm:p-5 min-h-[400px]" style={!isTasksPage ? { backgroundColor: '#141E37' } : undefined}>
               <div className="flex flex-col gap-4 mb-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

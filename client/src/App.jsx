@@ -10,6 +10,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import { useAuth } from './context/AuthContext';
 import { wakeServer } from './services/api';
+import { Analytics } from '@vercel/analytics/react';
 import { hasTeamChatAccess, isApprovalPending } from './utils/roleUtils';
 import { ensureDemoDataFresh } from './utils/demoSession';
 
@@ -113,6 +114,7 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      <Analytics />
       <AppToastViewport />
       {!isInitialLoading && (
         <Suspense fallback={<PageLoadingSkeleton pathname={location.pathname} />}>

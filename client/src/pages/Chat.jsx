@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { MessageSquare, Send, Loader2, Trash2 } from 'lucide-react';
@@ -16,6 +16,7 @@ import {
 import { toast } from '../utils/toast';
 import clsx from 'clsx';
 import UserAvatar from '../components/UserAvatar';
+import RoleBadge from '../components/RoleBadge';
 import LogoutOverlay from '../components/LogoutOverlay';
 import ConfirmLogoutModal from '../components/ConfirmLogoutModal';
 
@@ -34,6 +35,30 @@ const getSafeMessageDate = (message) => {
     if (!Number.isNaN(date.getTime())) return date;
   }
   return new Date();
+};
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const renderTextWithMentions = (text, roleByName, isSelf) => {
+  if (!text) return text || '';
+  const names = [...roleByName.keys()].sort((a, b) => b.length - a.length);
+  const pattern = names.length
+    ? new RegExp(`@(${names.map(escapeRegExp).join('|')})(?![\\w])`, 'gi')
+    : /@(\w+)/g;
+  const parts = text.split(pattern);
+  if (parts.length === 1) return text;
+  return parts.map((part, index) => {
+    if (index % 2 !== 1) return part;
+    if (isSelf) {
+      return <span key={index} className="bg-black/20 text-white font-semibold px-1.5 py-0.5 rounded">@{part}</span>;
+    }
+    const role = roleByName.get(part.toLowerCase());
+    return (
+      <span key={index} className={role === 'admin' ? 'text-emerald-400 font-semibold' : 'text-sky-400 font-semibold'}>
+        @{part}
+      </span>
+    );
+  });
 };
 
 const ChatMessageSkeleton = ({ isSelf, width, lineWidths }) => (
@@ -106,6 +131,10 @@ export default function Chat() {
   const [typingUser, setTypingUser] = useState(null);
   const [chatNotice, setChatNotice] = useState('');
   const typingTimeoutRef = useRef(null);
+  const inputRef = useRef(null);
+  const [mentionUsers, setMentionUsers] = useState([]);
+  const [mention, setMention] = useState(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
 
   // Socket Connection & Listeners
   useEffect(() => {
@@ -364,8 +393,64 @@ export default function Chat() {
     if (deleteMessageTimerRef.current) clearTimeout(deleteMessageTimerRef.current);
   }, []);
 
+  // Approved users available for @mentions (Admin/Member only, excluding pending/blocked and self)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.get('/user/assignable');
+        if (cancelled) return;
+        const list = Array.isArray(res.data) ? res.data : [];
+        setMentionUsers(list.filter((person) => {
+          const role = person?.role?.toLowerCase();
+          const status = person?.status?.toLowerCase();
+          return (role === 'admin' || role === 'member')
+            && status !== 'pending'
+            && status !== 'blocked'
+            && person?.isBlocked !== true
+            && String(person?._id) !== String(user?._id);
+        }));
+      } catch {
+        // Mentions are a progressive enhancement; failures are ignored silently.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?._id]);
+
+  const mentionRoleByName = useMemo(() => {
+    const roles = new Map();
+    const add = (name, role) => {
+      const key = name?.trim().toLowerCase();
+      if (key) roles.set(key, role?.toLowerCase() === 'admin' ? 'admin' : 'member');
+    };
+    add(user?.name, user?.role);
+    mentionUsers.forEach((person) => add(person?.name, person?.role));
+    return roles;
+  }, [mentionUsers, user?.name, user?.role]);
+
+  const mentionCandidates = useMemo(() => {
+    if (!mention) return [];
+    const query = mention.query.trim().toLowerCase();
+    return mentionUsers
+      .filter(person => !query || person?.name?.toLowerCase().includes(query))
+      .slice(0, 6);
+  }, [mention, mentionUsers]);
+
   const handleInputChange = (e) => {
     setInputMessage(e.target.value);
+
+    const caret = e.target.selectionStart ?? e.target.value.length;
+    const beforeCaret = e.target.value.slice(0, caret);
+    const atIndex = beforeCaret.lastIndexOf('@');
+    const isMentionToken = atIndex >= 0
+      && (atIndex === 0 || /\s/.test(beforeCaret[atIndex - 1]))
+      && !/\s/.test(beforeCaret.slice(atIndex + 1));
+    if (isMentionToken) {
+      setMention({ start: atIndex, query: beforeCaret.slice(atIndex + 1) });
+      setMentionIndex(0);
+    } else {
+      setMention(null);
+    }
 
     // Clear existing timeout to restart debounce timer
     if (typingTimeoutRef.current) {
@@ -384,6 +469,44 @@ export default function Chat() {
     typingTimeoutRef.current = setTimeout(() => {
       socket.emit('stopTyping');
     }, 1500);
+  };
+
+  const selectMention = (person) => {
+    if (!person || !mention) return;
+    const input = inputRef.current;
+    const caret = input?.selectionStart ?? inputMessage.length;
+    const before = inputMessage.slice(0, mention.start);
+    const after = inputMessage.slice(caret);
+    const inserted = `@${person.name} `;
+    setInputMessage(before + inserted + after);
+    setMention(null);
+    setMentionIndex(0);
+    requestAnimationFrame(() => {
+      if (!input) return;
+      input.focus();
+      const pos = before.length + inserted.length;
+      input.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleInputKeyDown = (e) => {
+    if (!mention) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setMention(null);
+      return;
+    }
+    if (mentionCandidates.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setMentionIndex(index => (index + 1) % mentionCandidates.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setMentionIndex(index => (index - 1 + mentionCandidates.length) % mentionCandidates.length);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      selectMention(mentionCandidates[mentionIndex] || mentionCandidates[0]);
+    }
   };
 
   const handleSendMessage = (e) => {
@@ -420,6 +543,7 @@ export default function Chat() {
       cachedMessagesAt = Date.now();
     } else socket.emit('sendMessage', messageData);
     setInputMessage('');
+    setMention(null);
     setChatNotice('');
     socket.emit('stopTyping');
     if (typingTimeoutRef.current) {
@@ -600,7 +724,7 @@ export default function Chat() {
                         )}
                         <div className="flex flex-wrap items-end gap-x-2.5 gap-y-1">
                           <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug sm:text-[13px] sm:leading-snug">
-                            {msg.text}
+                            {renderTextWithMentions(msg.text, mentionRoleByName, isSelf)}
                           </p>
                           <span className={clsx(
                             'ml-auto self-end whitespace-nowrap text-[10px] opacity-75 leading-none',
@@ -650,11 +774,31 @@ export default function Chat() {
 
         {/* Message Input Box */}
          <div className="w-full shrink-0 flex items-center gap-2 border-t border-slate-800 bg-slate-900/80 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-0 sm:border-t-0 sm:border-slate-800/50 sm:bg-transparent">
-          <form onSubmit={handleSendMessage} className="w-full flex items-center gap-2 sm:gap-3">
+          <form onSubmit={handleSendMessage} className="relative w-full flex items-center gap-2 sm:gap-3">
+            {mention && mentionCandidates.length > 0 && (
+              <div className="absolute bottom-full left-0 mb-2 w-72 max-w-[calc(100vw-3rem)] overflow-hidden rounded-xl border border-[#262A30] bg-[#181B1F] py-1 shadow-2xl z-30">
+                {mentionCandidates.map((person, index) => (
+                  <button
+                    key={person._id}
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); selectMention(person); }}
+                    onMouseEnter={() => setMentionIndex(index)}
+                    className={clsx('flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors', index === mentionIndex ? 'bg-white/5' : 'hover:bg-white/5')}
+                  >
+                    <UserAvatar user={person} size="sm" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-200">{person.name}</span>
+                    <RoleBadge role={person.role} />
+                  </button>
+                ))}
+              </div>
+            )}
             <input
+              ref={inputRef}
               type="text"
               value={inputMessage}
               onChange={handleInputChange}
+              onKeyDown={handleInputKeyDown}
+              onBlur={() => setMention(null)}
               onFocus={() => { const list = messageListRef.current; if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'instant' }); }}
               placeholder="Type your message..."
               className="flex-1 h-11 rounded-xl border border-slate-700/70 bg-slate-800/60 px-3 text-base text-white placeholder:text-sm placeholder:text-slate-400 outline-none focus:outline-none focus-visible:outline-none focus:border-slate-600 focus:ring-0 transition-colors md:bg-[#141516] md:border md:border-white/[0.06] md:focus:border-white/[0.06] md:focus:outline-none md:focus:ring-0 md:rounded-2xl md:h-12 text-neutral-100 placeholder:text-neutral-400 sm:bg-transparent sm:border-slate-700/70 sm:focus:border-slate-600 sm:rounded-3xl sm:px-4 sm:py-3 sm:placeholder:text-sm sm:font-medium sm:text-slate-200"

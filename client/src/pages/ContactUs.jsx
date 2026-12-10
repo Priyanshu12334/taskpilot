@@ -386,13 +386,13 @@ export default function ContactUs({ supportInboxOnly = false }) {
   };
 
   return (
-    <div className="min-h-screen sm:h-screen bg-slate-900 text-white flex flex-col sm:flex-row sm:overflow-hidden relative overflow-x-hidden">
+    <div className="min-h-screen sm:h-screen bg-slate-900 text-white flex flex-col sm:flex-row sm:overflow-hidden relative overflow-x-clip">
 
       {/* Subtle Green Ambient Glows - Top-Left & Bottom-Right */}
       <div className="pointer-events-none fixed -top-32 -left-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
-      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 sm:p-14 relative overflow-x-hidden z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+      <main className="flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 sm:pt-10 p-5 pb-10 sm:p-14 relative overflow-x-clip z-10" style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         {/* Page Header */}
         <header className="mb-8">
           <h1 className="text-xl font-bold text-white mb-2 sm:text-2xl">{supportInboxOnly ? 'Support Inbox' : 'Support & Contact'}</h1>

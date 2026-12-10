@@ -16,6 +16,7 @@ const userRoutes = require('./routes/userRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const { apiLimiter } = require('./middleware/rateLimiter');
 const Message = require('./models/Message');
+const Notification = require('./models/Notification');
 const User = require('./models/User');
 const { protect, teamChatAccess } = require('./middleware/authMiddleware');
 const { isDemoUser, getDemoDataFilter } = require('./utils/demoData');
@@ -124,6 +125,55 @@ const emitToEligibleChatSockets = async (event, payload, eventTime, excludeSocke
     if (recipientSocket.id !== excludeSocketId) {
       recipientSocket.emit(event, payload);
     }
+  }
+};
+
+const escapeMentionRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Best-effort @mention notifications for Team Chat. Never throws into senders.
+const notifyMentionedUsers = async (sender, text) => {
+  try {
+    if (!sender?._id || !text || !text.includes('@')) return;
+
+    const candidates = await User.find({
+      _id: { $ne: sender._id },
+      ...(isDemoUser(sender)
+        ? { $or: [{ isDemo: true }, { email: /@demo\.com$/i }] }
+        : { isDemo: { $ne: true }, email: { $not: /@demo\.com$/i } }),
+    }).select('name role status isBlocked').lean();
+
+    const mentionable = candidates.filter((person) => {
+      const role = person?.role?.toLowerCase();
+      const status = person?.status?.toLowerCase();
+      return (role === 'admin' || role === 'member')
+        && status !== 'pending'
+        && status !== 'blocked'
+        && person?.isBlocked !== true
+        && Boolean(person?.name);
+    });
+    if (mentionable.length === 0) return;
+
+    const names = [...new Set(mentionable.map(person => person.name))].sort((a, b) => b.length - a.length);
+    const mentionPattern = new RegExp(`@(${names.map(escapeMentionRegExp).join('|')})(?![\\w])`, 'gi');
+    const mentionedNames = new Set([...text.matchAll(mentionPattern)].map(match => match[1].toLowerCase()));
+    if (mentionedNames.size === 0) return;
+
+    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+    for (const person of mentionable) {
+      if (!mentionedNames.has(person.name.toLowerCase())) continue;
+      const notification = await Notification.create({
+        user: person._id,
+        sender: sender._id,
+        message: `${sender.name} mentioned you in Team Chat: "${snippet}"`,
+        type: 'mention',
+      });
+      const populated = await Notification.findById(notification._id)
+        .populate('sender', 'name role status email profilePhotoUrl')
+        .lean();
+      io.emit(`notification_${person._id}`, populated || notification);
+    }
+  } catch (error) {
+    console.error('Mention notification error:', error);
   }
 };
 
@@ -290,6 +340,7 @@ io.on('connection', async (socket) => {
         createdAt: newMessage.createdAt,
         timestamp: newMessage.createdAt
       }, newMessage.createdAt, undefined, getTeamChatRoom(sender));
+      await notifyMentionedUsers(sender, newMessage.text);
     } catch (error) {
       console.error("Message save error:", error);
     }
@@ -474,6 +525,7 @@ app.post('/api/messages', protect, teamChatAccess, async (req, res) => {
       timestamp: created.createdAt,
     };
     await emitToEligibleChatSockets('receiveMessage', payload, created.createdAt, undefined, getTeamChatRoom(req.user));
+    await notifyMentionedUsers(req.user, created.text);
     return res.status(201).json(payload);
   } catch (error) {
     return res.status(500).json({ message: error.message });

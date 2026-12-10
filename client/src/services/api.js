@@ -225,6 +225,18 @@ api.interceptors.request.use(
               deleteDemoChatMessage(deletedId);
               result = { success: true, deletedId };
             }
+            else if (path === '/chat/send' && method === 'post') {
+              const me = JSON.parse(localStorage.getItem('userInfo') || '{}');
+              data.taskChats ||= {};
+              const taskId = String(body.taskId || '');
+              const msg = { _id: `demo-taskchat-${Date.now()}`, taskId, sender: me, message: body.message || '', createdAt: new Date().toISOString() };
+              (data.taskChats[taskId] ||= []).push(msg);
+              result = msg;
+            }
+            else if (/^\/chat\/[^/]+$/.test(path) && method === 'get') {
+              const taskId = decodeURIComponent(path.split('/')[2] || '');
+              result = Array.isArray(data.taskChats?.[taskId]) ? data.taskChats[taskId] : [];
+            }
             else if (path === '/auth/me') result = JSON.parse(localStorage.getItem('userInfo') || '{}');
             const isDemoMutation = (
               (path === '/tasks' && method === 'post')
@@ -233,6 +245,7 @@ api.interceptors.request.use(
               || (/^\/admin\/(promote-user|block-user|unblock-user)\/[^/]+$/.test(path) && ['put', 'patch'].includes(method))
               || (path === '/messages' && method === 'post')
               || (/^\/messages\/[^/]+$/.test(path) && method === 'delete')
+              || (path === '/chat/send' && method === 'post')
               || (path === '/support' && method === 'post')
               || (/^\/support\/[^/]+(?:\/(?:read|resolve|reply))?$/.test(path) && ['patch', 'post', 'delete'].includes(method))
             );

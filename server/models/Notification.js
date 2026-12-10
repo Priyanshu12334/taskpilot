@@ -16,7 +16,7 @@ const notificationSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['assignment', 'status_update', 'general', 'registration', 'contact', 'support'],
+    enum: ['assignment', 'status_update', 'general', 'registration', 'contact', 'support', 'mention'],
     default: 'assignment',
   },
   isRead: {

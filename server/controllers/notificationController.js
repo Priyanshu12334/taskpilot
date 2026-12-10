@@ -64,7 +64,7 @@ const getNotifications = async (req, res) => {
       // Fetch stored registration and support notifications for admin
       const registrationNotifications = await Notification.find({
         user: req.user._id,
-        type: { $in: ['registration', 'contact', 'support'] }
+        type: { $in: ['registration', 'contact', 'support', 'mention'] }
       })
         .populate('sender', 'name role status profilePhotoUrl')
         .populate({

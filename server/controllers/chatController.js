@@ -87,7 +87,7 @@ const getMessages = async (req, res) => {
       ? messages
       : messages.filter((msg) => !isDemoUser(msg.sender));
 
-    res.status(200).json(filteredMessages);
+    res.status(200).json(Array.isArray(filteredMessages) ? filteredMessages : []);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

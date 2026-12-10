@@ -1811,9 +1811,10 @@ export default function Dashboard({ manageTasks = false }) {
     setIsLoadingChat(true);
     try {
       const res = await api.get(`/chat/${task._id}`);
-      setChatMessages(res.data);
+      setChatMessages(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Failed to fetch chat:", error);
+      setChatMessages([]);
     } finally {
       setIsLoadingChat(false);
     }
@@ -1826,10 +1827,10 @@ export default function Dashboard({ manageTasks = false }) {
     setIsSendingMessage(true);
     try {
       const res = await api.post('/chat/send', {
-        taskId: activeChatTask._id,
+        taskId: activeChatTask?._id,
         message: newMessage.trim()
       });
-      setChatMessages(prev => [...prev, res.data]);
+      setChatMessages(prev => [...(Array.isArray(prev) ? prev : []), res.data]);
       setNewMessage('');
     } catch (error) {
       alert(error.response?.data?.message || "Failed to send message");
@@ -3110,7 +3111,7 @@ export default function Dashboard({ manageTasks = false }) {
                                   </div>
                                 )}
                               </div>
-                              {Array.isArray(task.comments) && task.comments.length > 0 && <div><h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">Comments</h4><div className="space-y-2">{task.comments.map((comment, index) => <p key={comment._id || index} className="text-xs text-slate-300 break-words"><span className="text-slate-400">{comment.user?.name || comment.author?.name || 'User'}:</span> {comment.text || comment.message}</p>)}</div></div>}
+                              {Array.isArray(task.comments) && task.comments.length > 0 && <div><h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-1.5">Comments</h4><div className="space-y-2">{task.comments.map((comment, index) => <p key={comment?._id || index} className="text-xs text-slate-300 break-words"><span className="text-slate-400">{comment?.user?.name || comment?.author?.name || 'User'}:</span> {comment?.text || comment?.message || ''}</p>)}</div></div>}
                             </div>
                           </div>
                         </div>
@@ -3357,14 +3358,14 @@ export default function Dashboard({ manageTasks = false }) {
                 <div className="h-full flex items-center justify-center">
                   <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
                 </div>
-              ) : chatMessages.length === 0 ? (
+              ) : !Array.isArray(chatMessages) || chatMessages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-slate-600 gap-2">
                   <MessageSquare className="w-8 h-8 opacity-20" />
                   <p className="text-sm italic">No messages yet. Start the conversation!</p>
                 </div>
               ) : (
-                chatMessages.map((msg, idx) => {
-                  const isMe = msg.sender?._id === user?._id;
+                (Array.isArray(chatMessages) ? chatMessages : []).map((msg, idx) => {
+                  const isMe = msg?.sender?._id === user?._id;
                   return (
                     <div key={idx} className={clsx("flex flex-col", isMe ? "items-end" : "items-start")}>
                       <div className={clsx(
@@ -3373,11 +3374,11 @@ export default function Dashboard({ manageTasks = false }) {
                           ? "bg-emerald-600 text-white rounded-tr-none" 
                           : "bg-slate-800 text-slate-200 rounded-tl-none border border-slate-700"
                       )}>
-                        {!isMe && <p className="text-[10px] font-bold text-emerald-400 mb-1 uppercase tracking-tighter">{msg.sender?.name}</p>}
-                        <p>{msg.message}</p>
+                        {!isMe && <p className="text-[10px] font-bold text-emerald-400 mb-1 uppercase tracking-tighter">{msg?.sender?.name || 'User'}</p>}
+                        <p>{msg?.message || ''}</p>
                       </div>
                       <span className="text-[10px] text-slate-500 mt-1 px-1">
-                        {dayjs(msg.createdAt).format('hh:mm A')}
+                        {dayjs(msg?.createdAt).format('hh:mm A')}
                       </span>
                     </div>
                   );

@@ -170,12 +170,28 @@ export default function AssigneeMultiSelect({
               closeDropdown();
             }}
             className={clsx(
-              "flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-slate-300",
+              "flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm font-medium text-slate-300",
               activeIndex === 0 && "ring-1 ring-inset ring-slate-600"
             )}
           >
             <span>Unassigned</span>
-            {selectedIds.length === 0 && <Check className="h-4 w-4 text-white/80" aria-hidden="true" />}
+            <span
+              className={clsx(
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                selectedIds.length === 0
+                  ? "bg-emerald-500 ring-4 ring-emerald-500/20"
+                  : "border border-slate-600"
+              )}
+              aria-hidden="true"
+            >
+              <Check
+                className={clsx(
+                  "h-3 w-3 text-white transition-transform duration-150 motion-reduce:transition-none",
+                  selectedIds.length === 0 ? "scale-100" : "scale-90 opacity-0"
+                )}
+                strokeWidth={3}
+              />
+            </span>
           </button>
           <div className="mx-3 my-1 border-t border-slate-700/70" role="separator" />
           {filteredUsers.length === 0 ? (

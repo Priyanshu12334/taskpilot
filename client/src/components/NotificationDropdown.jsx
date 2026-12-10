@@ -12,6 +12,7 @@ import RoleBadge from './RoleBadge';
 dayjs.extend(relativeTime);
 
 const isSupportNotification = (type) => type === 'contact' || type === 'support';
+const isMentionNotification = (type) => type === 'mention';
 
 export default function NotificationDropdown() {
   const { user } = useAuth();
@@ -32,7 +33,7 @@ export default function NotificationDropdown() {
 
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const unreadCount = safeNotifications.filter(n => {
-    if (n.type === 'registration' || isSupportNotification(n.type)) {
+    if (n.type === 'registration' || isSupportNotification(n.type) || isMentionNotification(n.type)) {
       return !n.isRead;
     }
     if (user?.role?.toLowerCase() === 'admin') {
@@ -69,10 +70,10 @@ export default function NotificationDropdown() {
         setLastReadTimestamp(now);
 
         // Auto mark all unread stored admin notifications (registration/contact) as read in DB and state
-        const unreadStored = safeNotifications.filter(n => (n.type === 'registration' || isSupportNotification(n.type)) && !n.isRead);
+        const unreadStored = safeNotifications.filter(n => (n.type === 'registration' || isSupportNotification(n.type) || isMentionNotification(n.type)) && !n.isRead);
         if (unreadStored.length > 0) {
           try {
-            setNotifications(prev => prev.map(n => (n.type === 'registration' || isSupportNotification(n.type)) ? { ...n, isRead: true } : n));
+            setNotifications(prev => prev.map(n => (n.type === 'registration' || isSupportNotification(n.type) || isMentionNotification(n.type)) ? { ...n, isRead: true } : n));
             await api.patch('/notifications/read-all');
           } catch (err) {
             console.error('Failed to mark admin stored notifications as read', err);
@@ -136,6 +137,12 @@ export default function NotificationDropdown() {
       setIsOpen(false);
       const messageId = notif.messageId || notif.contactMessageId?._id || notif.contactMessageId;
       navigate(messageId ? `/admin/support?messageId=${encodeURIComponent(messageId)}` : '/admin/support');
+    } else if (isMentionNotification(notif.type)) {
+      if (!notif.isRead) {
+        await markAsRead(notif._id);
+      }
+      setIsOpen(false);
+      navigate('/chat');
     }
   };
 
@@ -181,13 +188,13 @@ export default function NotificationDropdown() {
               </div>
             ) : (
               notifications.map((notif) => {
-                const isUnread = (notif.type === 'registration' || isSupportNotification(notif.type))
+                const isUnread = (notif.type === 'registration' || isSupportNotification(notif.type) || isMentionNotification(notif.type))
                   ? !notif.isRead 
                   : (user?.role?.toLowerCase() === 'admin' 
                       ? new Date(notif.createdAt).getTime() > lastReadTimestamp 
                       : !notif.isRead);
 
-                const isClickable = notif.type === 'registration' || isSupportNotification(notif.type);
+                const isClickable = notif.type === 'registration' || isSupportNotification(notif.type) || isMentionNotification(notif.type);
                 const legacySenderName = notif.type === 'registration'
                   ? notif.message?.split(' has registered')[0]
                   : isSupportNotification(notif.type)
@@ -234,7 +241,17 @@ export default function NotificationDropdown() {
                             )}
                           </div>
                         )}
-                        {notif.type !== 'registration' && !isSupportNotification(notif.type) && notif.sender?.role?.toLowerCase() === 'admin' && (
+                        {isMentionNotification(notif.type) && (
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                              Mention
+                            </span>
+                            {isUnread && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            )}
+                          </div>
+                        )}
+                        {notif.type !== 'registration' && !isSupportNotification(notif.type) && notif.type !== 'mention' && notif.sender?.role?.toLowerCase() === 'admin' && (
                           <div className="flex items-center gap-1.5 mb-1">
                             <RoleBadge role={notif.sender.role} />
                             {isUnread && (

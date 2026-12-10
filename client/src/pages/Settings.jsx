@@ -223,9 +223,9 @@ export default function Settings() {
             )}
           </header>
 
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
             {/* Profile Information */}
-            <div className="bg-slate-900 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 sm:p-6">
+            <div className="bg-slate-900 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 sm:p-6 h-full flex flex-col justify-between">
               <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-700/30">
                 <User className="w-5 h-5 text-slate-400" />
                 <h2 className="text-base font-bold text-white uppercase tracking-tight sm:text-lg">Profile Details</h2>
@@ -267,7 +267,7 @@ export default function Settings() {
 
               <FeedbackBanner msg={profileMsg} />
 
-              <form onSubmit={handleUpdateProfile} className="space-y-4">
+              <form onSubmit={handleUpdateProfile} className="flex flex-1 flex-col gap-4">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 ml-1 sm:text-xs">Display Name</label>
                   <input
@@ -294,7 +294,7 @@ export default function Settings() {
                   />
                 </div>
 
-                <div className="pt-2">
+                <div className="mt-auto pt-2">
                   <button
                     type="submit"
                     disabled={isUpdatingProfile || isDemoAccount}
@@ -308,7 +308,7 @@ export default function Settings() {
             </div>
 
             {/* Change Password */}
-            <div className="bg-slate-900 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl">
+            <div className="bg-slate-900 backdrop-blur-xl border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl h-full flex flex-col justify-between">
               <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-700/30">
                 <div className="p-1.5 rounded-lg">
                   <Lock className="w-4 h-4 text-slate-400" />
@@ -318,7 +318,7 @@ export default function Settings() {
 
               <FeedbackBanner msg={passwordMsg} />
 
-              <form onSubmit={handleUpdatePassword} className="space-y-4">
+              <form onSubmit={handleUpdatePassword} className="flex flex-1 flex-col gap-4">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 ml-1 sm:text-xs">Current Password</label>
                   <div className="relative">
@@ -386,7 +386,7 @@ export default function Settings() {
                   </div>
                 </div>
 
-                <div className="pt-4">
+                <div className="mt-auto pt-4">
                   <button
                     type="submit"
                     disabled={isUpdatingPassword || isDemoAccount}

@@ -163,7 +163,7 @@ export default function Landing() {
             data-delay="140"
           >
             <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-full border border-transparent bg-[linear-gradient(135deg,#262626,#121212)] px-5 py-2.5 text-xs font-semibold text-white transition-all hover:bg-[linear-gradient(135deg,#323232,#1c1c1c)] active:scale-95 sm:px-6 sm:py-3 sm:text-base shrink-0">
+              <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-full border-0 ring-0 outline-none overflow-hidden bg-gradient-to-b from-[#2A2D32] to-[#141619] hover:from-[#34383E] hover:to-[#1A1D21] px-5 py-2.5 text-xs font-semibold text-white transition-all active:scale-95 sm:px-6 sm:py-3 sm:text-base shrink-0">
                 Get Started
                 <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 opacity-80" />
               </Link>

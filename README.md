@@ -4,9 +4,13 @@ TaskPilot is a full-stack application for team collaboration and task management
 
 ## 🚀 Live Demo (No Sign-Up Required)
 
-👉 **[Try TaskPilot Live](https://taskpilot-ivory.vercel.app)**
+[![Live Demo](https://img.shields.io/badge/Live_Demo-TaskPilot-10B981?style=for-the-badge&logo=vercel&logoColor=white)](https://taskpilot-ivory.vercel.app)
 
 * **One-Click Role Switching:** Use the **Demo Admin** or **Demo Member** buttons directly on the landing page to explore both dashboards instantly.
+
+## 🎥 Product Walkthrough
+
+<video src="./screenshots/taskpilot-demo.mp4" controls width="100%"></video>
 
 ## Landing Page
 ![TaskPilot Landing Page](screenshots/landing-page.png)

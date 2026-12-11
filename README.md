@@ -10,7 +10,7 @@ TaskPilot is a full-stack application for team collaboration and task management
 
 ## 🎥 Product Walkthrough
 
-<video src="./screenshots/taskpilot-demo.mp4" controls width="100%"></video>
+<video src="screenshots/taskpilot-demo.mp4" controls width="100%"></video>
 
 ## Landing Page
 ![TaskPilot Landing Page](screenshots/landing-page.png)

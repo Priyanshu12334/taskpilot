@@ -900,6 +900,13 @@ export default function Dashboard({ manageTasks = false }) {
   const [newlyCreatedTaskId, setNewlyCreatedTaskId] = useState(null);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
 
+  // AI Brief state
+  const [aiBriefOpen, setAiBriefOpen] = useState(false);
+  const [aiBriefLoading, setAiBriefLoading] = useState(false);
+  const [aiBriefData, setAiBriefData] = useState(null);
+  const [aiBriefError, setAiBriefError] = useState(null);
+  const aiBriefCacheRef = useRef(new Map());
+
   // AI Task Description Generator Handler
   const handleGenerateAiDescription = async () => {
     if (!title || !title.trim()) {
@@ -925,6 +932,52 @@ export default function Dashboard({ manageTasks = false }) {
       setTaskError(errMsg);
     } finally {
       setIsGeneratingAi(false);
+    }
+  };
+
+  // AI Brief Handler
+  const handleFetchAiBrief = async () => {
+    // Demo users: show static message without API call
+    if (isDemoSession) {
+      setAiBriefData('AI Brief is available for registered accounts. Sign in with a real workspace account to generate personalized task insights.');
+      setAiBriefOpen(true);
+      return;
+    }
+
+    // Real users: compute only myStats
+    const myStats = stats ? {
+      total: stats.total ?? 0,
+      completed: stats.completed ?? 0,
+      inProgress: stats.inProgress ?? 0,
+      pending: stats.pending ?? 0,
+      overdue: stats.overdue ?? 0
+    } : { total: 0, completed: 0, inProgress: 0, pending: 0, overdue: 0 };
+
+    // Create cache key from myStats only (match backend: ai_brief_v5:${JSON.stringify(myStats)})
+    const cacheKey = JSON.stringify(myStats);
+
+    // Check frontend cache first
+    if (aiBriefCacheRef.current.has(cacheKey)) {
+      setAiBriefData(aiBriefCacheRef.current.get(cacheKey));
+      setAiBriefOpen(true);
+      return;
+    }
+
+    setAiBriefLoading(true);
+    setAiBriefError(null);
+    try {
+      const res = await api.post('/tasks/ai-brief', { myStats });
+      const brief = res.data?.brief || null;
+      if (brief) {
+        aiBriefCacheRef.current.set(cacheKey, brief);
+      }
+      setAiBriefData(brief);
+      setAiBriefOpen(true);
+    } catch (err) {
+      console.error('[AI Brief Error]:', err);
+      setAiBriefError(err.response?.data?.message || 'Failed to fetch AI brief. Please try again.');
+    } finally {
+      setAiBriefLoading(false);
     }
   };
 
@@ -1925,18 +1978,50 @@ export default function Dashboard({ manageTasks = false }) {
                 : 'Here are your active tasks for today.'}
             </p>
           </div>
-          {!isTasksPage && user?.role?.toLowerCase() === 'admin' && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsNavigatingToManageTasks(true);
-                window.setTimeout(() => navigate('/admin/tasks#create-task'), 250);
-              }}
-              className="inline-flex min-h-10 w-auto shrink-0 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-2 text-sm font-medium text-white transition-colors duration-200 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" />
-              <span>Create Task</span>
-            </button>
+          {!isTasksPage && user?.role?.toLowerCase() === 'admin' && !isPendingApproval && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:ml-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNavigatingToManageTasks(true);
+                  window.setTimeout(() => navigate('/admin/tasks#create-task'), 250);
+                }}
+                className="inline-flex min-h-10 w-auto shrink-0 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-2 text-sm font-medium text-white transition-colors duration-200 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>Create Task</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleFetchAiBrief}
+                disabled={aiBriefLoading}
+                className="inline-flex min-h-10 w-auto shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500/25 px-4 py-2 text-sm font-medium text-emerald-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {aiBriefLoading ? (
+                  <div className="w-4 h-4 border-2 border-emerald-400/30 border-t-emerald-400 rounded-full animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>AI Brief</span>
+              </button>
+            </div>
+          )}
+          {!isTasksPage && user?.role?.toLowerCase() !== 'admin' && !isPendingApproval && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:ml-auto">
+              <button
+                type="button"
+                onClick={handleFetchAiBrief}
+                disabled={aiBriefLoading}
+                className="inline-flex min-h-10 w-auto shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500/25 px-4 py-2 text-sm font-medium text-emerald-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {aiBriefLoading ? (
+                  <div className="w-4 h-4 border-2 border-emerald-400/30 border-t-emerald-400 rounded-full animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>AI Brief</span>
+              </button>
+            </div>
           )}
           {manageTasks && user?.role?.toLowerCase() === 'admin' && (
             <RefreshButton
@@ -1955,6 +2040,36 @@ export default function Dashboard({ manageTasks = false }) {
             />
           )}
         </header>
+
+        {/* AI Brief Collapsible Card */}
+        {aiBriefOpen && !isTasksPage && (
+          <div className="mb-6 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="bg-slate-900/80 border border-emerald-500/20 rounded-2xl p-4 text-sm text-slate-200 flex items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                {aiBriefLoading ? (
+                  <div className="flex items-center gap-2 text-slate-400">
+                    <div className="w-4 h-4 border-2 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
+                    <span className="font-medium">Generating AI brief...</span>
+                  </div>
+                ) : aiBriefError ? (
+                  <p className="text-red-400">{aiBriefError}</p>
+                ) : aiBriefData ? (
+                  <div className="whitespace-pre-wrap leading-relaxed">
+                    {aiBriefData}
+                  </div>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => { setAiBriefOpen(false); setAiBriefData(null); setAiBriefError(null); }}
+                className="shrink-0 p-1 hover:bg-white/10 rounded-lg text-slate-400 hover:text-white transition-colors"
+                aria-label="Close AI Brief"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {isDemoUser && (
           <div
@@ -2069,35 +2184,35 @@ export default function Dashboard({ manageTasks = false }) {
           ) : stats ? (
             <>
               {/* Total Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-colors duration-150" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Total Tasks</h3>
                 <p className="text-[28px] leading-none font-bold text-white">{stats.total}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Assigned to you</p>
               </div>
               
               {/* Pending Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-colors duration-150" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Pending</h3>
                 <p className="text-[28px] leading-none font-bold text-amber-500">{stats.pending}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Not started yet</p>
               </div>
               
               {/* In Progress Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-colors duration-150" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">In Progress</h3>
                 <p className="text-[28px] leading-none font-bold text-sky-500">{stats.inProgress || 0}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Work underway</p>
               </div>
               
               {/* Completed Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-colors duration-150" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Completed</h3>
                 <p className="text-[28px] leading-none font-bold text-emerald-500">{stats.completed}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Successfully finished</p>
               </div>
               
               {/* Overdue Tasks */}
-              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-transform duration-300 hover:scale-[1.02]" style={{ backgroundColor: '#2D3439' }}>
+              <div className="min-h-[104px] rounded-2xl p-3 sm:p-4 flex flex-col justify-center shadow-sm shadow-black/10 transition-colors duration-150" style={{ backgroundColor: '#2D3439' }}>
                 <h3 className="text-slate-400 text-[10px] sm:text-xs font-semibold mb-1 uppercase tracking-wider">Overdue</h3>
                 <p className="text-[28px] leading-none font-bold text-red-500">{stats.overdue || 0}</p>
                 <p className="text-xs font-medium text-slate-400 mt-1">Past deadline</p>
@@ -2215,7 +2330,7 @@ export default function Dashboard({ manageTasks = false }) {
         <button
           type="button"
           onClick={() => navigate('/tasks')}
-          className="group mt-6 w-full rounded-2xl border border-slate-700/50 bg-slate-800/50 p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-all duration-300 hover:scale-[1.01] hover:bg-slate-900 focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+          className="group mt-6 w-full rounded-2xl border border-slate-700/50 bg-slate-800/50 p-4 sm:p-5 text-left shadow-sm shadow-black/10 transition-colors duration-150 hover:border-slate-600/70 hover:bg-slate-800/70 focus-visible:ring-2 focus-visible:ring-emerald-500/50"
         >
           <span className="flex items-center gap-4">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/50 bg-slate-800/50 text-slate-400">
@@ -2504,14 +2619,14 @@ export default function Dashboard({ manageTasks = false }) {
                 {/* Row 1 Col 1: Task Title */}
                 <div className="col-span-12 lg:col-span-4">
                   <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block sm:text-sm">Task Title</label>
-                  <textarea
+                  <input
+                    type="text"
                     required
-                    rows={3}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
                     placeholder="e.g. Design homepage"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto placeholder-slate-500"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none h-20 resize-none placeholder-slate-500"
                   />
                 </div>
 
@@ -2539,12 +2654,12 @@ export default function Dashboard({ manageTasks = false }) {
                       )}
                     </button>
                   </div>
-                  <textarea
+                  <input
+                    type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Add details..."
-                    rows={3}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none min-h-[80px] resize-none overflow-y-auto placeholder-slate-500"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-200 outline-none h-20 placeholder-slate-500"
                   />
                 </div>
 
@@ -2822,13 +2937,13 @@ export default function Dashboard({ manageTasks = false }) {
                       && (activity.action || activity.message || '').trim().toLowerCase() !== 'task created'
                     ));
                     const taskBorderColor = isOverdue
-                      ? "border-red-500/40 hover:border-red-400/50"
+                      ? "border-rose-500/40 hover:border-rose-400/75 hover:shadow-[0_0_22px_-4px_rgba(244,63,94,0.3)] data-[expanded=true]:border-rose-400/75 data-[expanded=true]:shadow-[0_0_22px_-4px_rgba(244,63,94,0.3)]"
                       : task.status === "Pending"
-                        ? "border-amber-500/40 hover:border-amber-400/50"
+                        ? "border-amber-500/40 hover:border-amber-400/75 hover:shadow-[0_0_22px_-4px_rgba(245,158,11,0.3)] data-[expanded=true]:border-amber-400/75 data-[expanded=true]:shadow-[0_0_22px_-4px_rgba(245,158,11,0.3)]"
                         : task.status === "In Progress"
-                          ? "border-cyan-500/40 hover:border-cyan-400/50"
+                          ? "border-sky-500/40 hover:border-sky-400/75 hover:shadow-[0_0_22px_-4px_rgba(14,165,233,0.3)] data-[expanded=true]:border-sky-400/75 data-[expanded=true]:shadow-[0_0_22px_-4px_rgba(14,165,233,0.3)]"
                           : task.status === "Completed"
-                            ? "border-emerald-500/40 hover:border-emerald-400/50"
+                            ? "border-emerald-500/40 hover:border-emerald-400/75 hover:shadow-[0_0_22px_-4px_rgba(16,185,129,0.3)] data-[expanded=true]:border-emerald-400/75 data-[expanded=true]:shadow-[0_0_22px_-4px_rgba(16,185,129,0.3)]"
                             : "border-slate-700/50 hover:border-slate-600/70";
                     const isExpanded = expandedTaskIds.has(task._id);
                     
@@ -2850,8 +2965,9 @@ export default function Dashboard({ manageTasks = false }) {
                       }}
                       tabIndex={editingTask === task._id ? undefined : 0}
                       aria-expanded={isExpanded}
+                      data-expanded={isExpanded}
                       className={clsx(
-                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-150 border shadow-sm shadow-black/20 hover:-translate-y-0.5 hover:shadow-md hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
+                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-200 border shadow-sm shadow-black/20 hover:bg-slate-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
                         editingTask === task._id ? "overflow-visible" : "overflow-hidden",
                         editingTask === task._id && "relative z-[120]",
                         "bg-slate-800/35",
@@ -3059,20 +3175,17 @@ export default function Dashboard({ manageTasks = false }) {
                               aria-label={isExpanded ? 'Collapse task details' : 'Expand task details'}
                               aria-expanded={isExpanded}
                             >
-                              <ChevronDown className={clsx("w-4 h-4 transition-transform duration-300 ease-out motion-reduce:transition-none", isExpanded && "rotate-180")} />
+                              <ChevronDown className={clsx("w-4 h-4 transition-transform duration-200 ease-out motion-reduce:transition-none", isExpanded && "rotate-180")} />
                             </button>
                           </div>
                         </div>
                         <div className={clsx(
-                          "grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none",
+                          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
                           isExpanded
                             ? "grid-rows-[1fr]"
                             : "grid-rows-[0fr]"
                         )} aria-hidden={!isExpanded} inert={isExpanded ? undefined : ''}>
-                          <div className={clsx(
-                            "overflow-hidden min-w-0 transition-opacity duration-300 motion-reduce:transition-none",
-                            isExpanded ? "opacity-100" : "opacity-0"
-                          )}>
+                          <div className="overflow-hidden min-w-0">
                             <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-3 text-xs sm:text-sm">
                               <AssignedBy task={task} showDate />
                               <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-slate-400">

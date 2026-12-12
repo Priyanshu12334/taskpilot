@@ -29,7 +29,7 @@ function SidebarItem({ path, icon: Icon, label, onClick, onLockedClick, disabled
   const content = (isActive, showDisabledIcon = disabled) => (
     <>
       <div className={clsx(
-        "w-9 h-9 flex items-center justify-center rounded-lg transition duration-200 group-hover:scale-110 shrink-0",
+        "w-9 h-9 flex items-center justify-center rounded-lg transition-colors duration-150 shrink-0",
         isActive ? "text-white" : "text-slate-400 group-hover:text-slate-200"
       )}>
         <Icon className="w-5 h-5 shrink-0" />
@@ -135,7 +135,7 @@ const SidebarContent = ({ user, navItems, setOpen, navigate, showNotifications, 
           "relative flex h-9 shrink-0 items-center overflow-hidden transition-[width,opacity] duration-200 ease-in-out motion-reduce:transition-none",
           collapsed || mobileDrawer ? "w-7 sm:w-9 opacity-100" : "w-0 opacity-0"
         )} aria-hidden={!collapsed && !mobileDrawer}>
-          <span aria-hidden="true" className="relative inline-flex h-7 w-7 shrink-0 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-xs sm:text-sm font-extrabold tracking-tighter leading-none select-none transition-transform group-hover:scale-105">
+          <span aria-hidden="true" className="relative inline-flex h-7 w-7 shrink-0 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#262626] to-[#121212] border border-slate-400/25 shadow-sm shadow-emerald-950/50 text-xs sm:text-sm font-extrabold tracking-tighter leading-none select-none">
             <span className="text-white">T</span><span className="text-emerald-400">P</span>
           </span>
         </div>
@@ -362,9 +362,9 @@ export default function Sidebar() {
               className="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-300 transition-colors duration-200 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 motion-reduce:transition-none"
             >
               {open ? (
-                <X className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
+                <X className="h-5 w-5" />
               ) : (
-                <Menu className="h-5 w-5 animate-in fade-in zoom-in-90 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none" />
+                <Menu className="h-5 w-5" />
               )}
             </button>
           </div>

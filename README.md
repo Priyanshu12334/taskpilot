@@ -32,10 +32,11 @@ https://github.com/user-attachments/assets/3483ebfc-717d-4733-84af-a0f431d7f015
 * 📋 Task Creation, Assignment & Management (Admin Only)
 * 👨‍💻 Team Members can View, Update and Complete Assigned Tasks
 * 🤖 AI-Powered Task Description Generation using Gemini
+* ✨ On-Demand AI Task Brief & Status Summaries using Gemini
 * 💬 Realtime Team Chat powered by Socket.IO
 * 🔔 Realtime Notifications for Task Assignments and Updates
 * 📊 Dashboard with Task Statistics & Weekly Task Activity Analytics
-* ⚡ Redis Caching for Faster Task Retrieval
+* ⚡ Redis Caching for Faster Task Retrieval & AI Brief Responses
 * 👤 User Profile Management
 * 📱 Fully Responsive Design for Desktop, Tablet & Mobile
 * ⚡ Fast and Modern User Experience
@@ -45,7 +46,6 @@ https://github.com/user-attachments/assets/3483ebfc-717d-4733-84af-a0f431d7f015
 ### Frontend
 
 * React.js
-* Vite
 * Tailwind CSS
 * Axios
 * React Router

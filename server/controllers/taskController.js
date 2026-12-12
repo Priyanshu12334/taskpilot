@@ -754,4 +754,81 @@ Description: "Implement dark mode and apply the theme consistently across the ap
   }
 };
 
-module.exports = { createTask, getTasks, getTeamAnalytics, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription };
+// @desc    Get AI-powered daily brief for user
+// @route   POST /api/tasks/ai-brief
+// @access  Private
+const getAiBrief = async (req, res) => {
+  try {
+    const { getRedisClient } = require('../config/redis');
+    const redis = getRedisClient();
+    
+    const { myStats } = req.body;
+
+    if (!myStats) {
+      return res.status(400).json({ message: 'myStats is required' });
+    }
+
+    const cacheKey = `ai_brief_v6:${JSON.stringify(myStats)}`;
+
+    if (redis && redis.isOpen) {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return res.status(200).json({ brief: cached, cached: true });
+      }
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      console.error('[getAiBrief] ❌ GEMINI_API_KEY environment variable is missing.');
+      return res.status(500).json({ 
+        message: 'GEMINI_API_KEY is not configured in backend environment variables.' 
+      });
+    }
+
+    const { GoogleGenerativeAI } = require('@google/generative-ai');
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
+
+    const prompt = `User stats: ${myStats.total} total, ${myStats.completed} completed, ${myStats.inProgress} in progress, ${myStats.pending} pending, ${myStats.overdue} overdue
+
+Only talk about the user's own tasks. Do not mention the team. Use short, simple sentences and digits only (0, 1, 2). Format strictly as 3 bullet points:
+- You have <total> task(s).
+- Completed: <completed>, In progress: <inProgress>, Pending: <pending>, Overdue: <overdue>.
+- <1 short encouraging/action sentence based only on their own pending/overdue/completed counts>
+
+STRICT RULES:
+- ALWAYS use digits (0, 1, 2, etc.) — NEVER words (zero, one, two)
+- No corporate jargon, no fluff
+- Return ONLY 3 bullet points starting with "- "
+- Max 3 lines total`;
+
+    const result = await model.generateContent(prompt);
+    const response = await result.response;
+    let brief = response.text();
+
+    if (!brief || !brief.trim()) {
+      return res.status(500).json({ message: 'Empty response returned from Gemini AI' });
+    }
+
+    brief = brief.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+
+    if (redis && redis.isOpen) {
+      await redis.set(cacheKey, brief, { EX: 900 });
+    }
+
+    return res.status(200).json({ brief, cached: false });
+  } catch (error) {
+    console.error('[getAiBrief] ❌ Error:', error);
+    
+    let userMessage = 'Failed to generate AI brief. Please try again.';
+    if (error.message?.includes('API_KEY_INVALID') || error.status === 400) {
+      userMessage = 'Invalid Gemini API key. Please check GEMINI_API_KEY in server/.env file.';
+    } else if (error.message?.includes('RESOURCE_EXHAUSTED') || error.status === 429) {
+      userMessage = 'Gemini API rate limit exceeded. Please wait a moment and try again.';
+    }
+
+    return res.status(500).json({ message: userMessage, error: error.message });
+  }
+};
+
+module.exports = { createTask, getTasks, getTeamAnalytics, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription, getAiBrief };

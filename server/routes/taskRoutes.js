@@ -1,5 +1,5 @@
 const express = require('express');
-const { createTask, getTasks, getTeamAnalytics, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription } = require('../controllers/taskController');
+const { createTask, getTasks, getTeamAnalytics, updateTask, deleteTask, getWeeklyActivity, generateTaskDescription, getAiBrief } = require('../controllers/taskController');
 const { protect, admin, approved } = require('../middleware/authMiddleware');
 const { aiLimiter } = require('../middleware/rateLimiter');
 
@@ -14,6 +14,9 @@ router.route('/generate-description').post(protect, admin, aiLimiter, generateTa
 
 // Route to fetch task activity count for the last 7 days
 router.route('/weekly-activity').get(protect, approved, getWeeklyActivity);
+
+// Route to get AI-powered daily brief (POST with stats, allows demo users)
+router.route('/ai-brief').post(protect, approved, aiLimiter, getAiBrief);
 
 // Route parameters (like :id) handle standard modification/deletion loops attached to distinct task _id
 router.route('/:id').put(protect, approved, updateTask).delete(protect, admin, deleteTask);

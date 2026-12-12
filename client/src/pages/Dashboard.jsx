@@ -745,6 +745,24 @@ export default function Dashboard({ manageTasks = false }) {
       window.removeEventListener('demoSandboxReset', refreshDemoTaskView);
     };
   }, [isDemoSession]);
+
+  // Real-time task updates via Socket.IO
+  useEffect(() => {
+    if (!socket.connected) return;
+    const handleTaskUpdated = () => {
+      // Invalidate all task-related queries to trigger refetch
+      queryClient.invalidateQueries({ queryKey: ['dashboard-overview', user._id] });
+      queryClient.invalidateQueries({ queryKey: ['admin-manage-tasks', user._id] });
+      queryClient.invalidateQueries({ queryKey: ['manage-tasks-by-workload-member', user._id] });
+      queryClient.invalidateQueries({ queryKey: ['tasks', user._id] });
+      queryClient.invalidateQueries({ queryKey: ['team-analytics', user._id] });
+      queryClient.invalidateQueries({ queryKey: ['weekly-activity', user._id] });
+    };
+    socket.on('taskUpdated', handleTaskUpdated);
+    return () => {
+      socket.off('taskUpdated', handleTaskUpdated);
+    };
+  }, [socket.connected, queryClient, user._id]);
   const rawWorkspaceUsers = [
     ...(pageQueryData?.users || []),
     ...(pageQueryData?.teamAnalytics?.workload || []),

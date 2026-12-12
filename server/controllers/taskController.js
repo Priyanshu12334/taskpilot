@@ -198,7 +198,12 @@ const createTask = async (req, res) => {
     }
 
     res.status(201).json(task);
-    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
+    const workspace = isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace';
+    const io = req.app.get('io');
+    if (io) {
+      io.to(workspace).emit('taskUpdated', { action: 'created', taskId: task._id.toString() });
+      io.to(workspace).emit('taskAnalyticsUpdated');
+    }
 
     // Trigger notification if assigned
     for (const assignedToId of assignedToIds) {
@@ -585,7 +590,12 @@ const updateTask = async (req, res) => {
     }
 
     res.status(200).json(updatedTask);
-    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
+    const workspace = isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace';
+    const io = req.app.get('io');
+    if (io) {
+      io.to(workspace).emit('taskUpdated', { action: 'updated', taskId: task._id.toString() });
+      io.to(workspace).emit('taskAnalyticsUpdated');
+    }
   } catch (error) {
     console.error('[updateTask] Error:', error.message);
     res.status(500).json({ message: error.message });
@@ -610,7 +620,12 @@ const deleteTask = async (req, res) => {
 
     await Task.deleteOne({ _id: task._id, ...getDemoDataFilter(req.user) });
     if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
-    req.app.get('io')?.to(isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace').emit('taskAnalyticsUpdated');
+    const workspace = isDemoUser(req.user) ? 'demo-workspace' : 'main-workspace';
+    const io = req.app.get('io');
+    if (io) {
+      io.to(workspace).emit('taskUpdated', { action: 'deleted', taskId: req.params.id });
+      io.to(workspace).emit('taskAnalyticsUpdated');
+    }
     
     await clearUserTaskCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);

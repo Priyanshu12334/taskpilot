@@ -9,7 +9,7 @@ TaskPilot is a full-stack application for team collaboration and task management
 * **One-Click Role Switching:** Use the **Demo Admin** or **Demo Member** buttons directly on the landing page to explore both dashboards instantly.
 
 ## 🎥 Product Walkthrough
-https://github.com/user-attachments/assets/3483ebfc-717d-4733-84af-a0f431d7f015
+https://github.com/user-attachments/assets/2139c84e-79c9-4bc0-ae68-16d654347e19
 
 ## Landing Page
 ![TaskPilot Landing Page](screenshots/landing-page.png)

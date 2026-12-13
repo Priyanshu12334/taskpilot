@@ -51,6 +51,10 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  chatClearedAt: {
+    type: Date,
+    default: null,
+  },
   profilePhotoUrl: {
     type: String,
     default: '',

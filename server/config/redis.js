@@ -133,6 +133,35 @@ const clearUserTaskCache = async (userId) => {
   }
 };
 
+/**
+ * Invalidate all AI brief cache entries for a given user ID.
+ * Scans and deletes `ai_brief*:${userId}*` keys.
+ */
+const clearUserAiBriefCache = async (userId) => {
+  try {
+    if (!userId || !redisClient || !redisClient.isOpen) return;
+    const userIdStr = userId.toString();
+    const pattern = `ai_brief*:${userIdStr}*`;
+    const keys = [];
+
+    for await (const chunk of redisClient.scanIterator({ MATCH: pattern })) {
+      if (Array.isArray(chunk)) {
+        keys.push(...chunk);
+      } else if (chunk) {
+        keys.push(chunk);
+      }
+    }
+
+    const uniqueKeys = [...new Set(keys)];
+    if (uniqueKeys.length > 0) {
+      await redisClient.del(uniqueKeys);
+      console.log(`[Redis] Invalidated AI brief cache for user ${userIdStr} (${uniqueKeys.length} key(s) removed)`);
+    }
+  } catch (error) {
+    console.error(`[Redis] clearUserAiBriefCache error for user "${userId}":`, error.message);
+  }
+};
+
 const getRedisClient = () => redisClient;
 
 module.exports = {
@@ -142,5 +171,6 @@ module.exports = {
   getCache,
   setCache,
   clearUserTaskCache,
+  clearUserAiBriefCache,
   DEFAULT_TTL
 };

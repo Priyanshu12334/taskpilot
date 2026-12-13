@@ -3,7 +3,7 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Task = require('../models/Task');
 const mongoose = require('mongoose');
-const { getTaskCacheKey, getCache, setCache, clearUserTaskCache } = require('../config/redis');
+const { getTaskCacheKey, getCache, setCache, clearUserTaskCache, clearUserAiBriefCache } = require('../config/redis');
 const { isDemoUser, getDemoDataFilter, getDemoUserFilter } = require('../utils/demoData');
 const {
   DEMO_VISITOR_TASK_LIMIT,
@@ -189,10 +189,12 @@ const createTask = async (req, res) => {
     if (isDemoUser(req.user)) await markDemoSandboxModified(req.user);
 
     await clearUserTaskCache(req.user._id);
+    await clearUserAiBriefCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
     for (const assignedToId of assignedToIds) {
       if (assignedToId !== req.user._id.toString()) {
         await clearUserTaskCache(assignedToId);
+        await clearUserAiBriefCache(assignedToId);
         console.log(`CACHE INVALIDATED: ${assignedToId}`);
       }
     }
@@ -580,11 +582,13 @@ const updateTask = async (req, res) => {
     const updatedTask = await taskService.findTaskById(task._id);
 
     await clearUserTaskCache(req.user._id);
+    await clearUserAiBriefCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
     const updatedAssigneeIds = normalizeAssigneeIds(updatedTask.assignedTo);
     for (const assignedToId of new Set([...existingAssigneeIds, ...updatedAssigneeIds])) {
       if (assignedToId !== userId) {
         await clearUserTaskCache(assignedToId);
+        await clearUserAiBriefCache(assignedToId);
         console.log(`CACHE INVALIDATED: ${assignedToId}`);
       }
     }
@@ -628,10 +632,12 @@ const deleteTask = async (req, res) => {
     }
     
     await clearUserTaskCache(req.user._id);
+    await clearUserAiBriefCache(req.user._id);
     console.log(`CACHE INVALIDATED: ${req.user._id}`);
     for (const assignedToId of normalizeAssigneeIds(task.assignedTo)) {
       if (assignedToId !== req.user._id.toString()) {
         await clearUserTaskCache(assignedToId);
+        await clearUserAiBriefCache(assignedToId);
         console.log(`CACHE INVALIDATED: ${assignedToId}`);
       }
     }
@@ -783,13 +789,55 @@ const getAiBrief = async (req, res) => {
       return res.status(400).json({ message: 'myStats is required' });
     }
 
-    const cacheKey = `ai_brief_v6:${JSON.stringify(myStats)}`;
+    const cacheKey = `ai_brief_v8:${JSON.stringify(myStats)}`;
 
     if (redis && redis.isOpen) {
       const cached = await redis.get(cacheKey);
       if (cached) {
         return res.status(200).json({ brief: cached, cached: true });
       }
+    }
+
+    // Fetch user's tasks to check due dates for accurate action line
+    const taskFilter = await getWorkspaceTaskFilter(req.user);
+    const isAdmin = req.user.role?.toLowerCase() === 'admin';
+    if (!isAdmin) {
+      taskFilter.assignedTo = req.user._id;
+    }
+    const tasks = await Task.find(taskFilter, 'status dueDate').lean();
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let dueTodayOrOverdue = 0;
+    let nearestDueDate = null;
+    
+    tasks.forEach(task => {
+      const status = task.status?.toLowerCase();
+      const isPendingOrInProgress = status === 'pending' || status === 'in progress';
+      if (task.dueDate && isPendingOrInProgress) {
+        const due = new Date(task.dueDate);
+        due.setHours(0, 0, 0, 0);
+        if (due <= today) {
+          dueTodayOrOverdue++;
+        } else if (!nearestDueDate || due < nearestDueDate) {
+          nearestDueDate = due;
+        }
+      }
+    });
+
+    // Build accurate action sentence server-side for precision
+    let actionSentence = '';
+    if (dueTodayOrOverdue > 0) {
+      actionSentence = `Prioritize your ${dueTodayOrOverdue} task(s) due today or overdue.`;
+    } else if (myStats.pending > 0 && myStats.inProgress > 0) {
+      actionSentence = `Focus on your ${myStats.pending} pending and ${myStats.inProgress} in-progress task(s).`;
+    } else if (myStats.pending > 0) {
+      actionSentence = `Focus on starting your ${myStats.pending} pending task(s).`;
+    } else if (myStats.inProgress > 0) {
+      actionSentence = `Focus on completing your ${myStats.inProgress} in-progress task(s).`;
+    } else {
+      actionSentence = 'All caught up!';
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -809,13 +857,7 @@ const getAiBrief = async (req, res) => {
 Only talk about the user's own tasks. Do not mention the team. Use short, simple sentences and digits only (0, 1, 2). Format strictly as 3 bullet points:
 - You have <total> task(s).
 - Completed: <completed>, In progress: <inProgress>, Pending: <pending>, Overdue: <overdue>.
-- <1 short encouraging/action sentence based only on their own pending/overdue/completed counts>
-
-STRICT RULES:
-- ALWAYS use digits (0, 1, 2, etc.) — NEVER words (zero, one, two)
-- No corporate jargon, no fluff
-- Return ONLY 3 bullet points starting with "- "
-- Max 3 lines total`;
+- ${actionSentence}`;
 
     const result = await model.generateContent(prompt);
     const response = await result.response;
@@ -828,7 +870,7 @@ STRICT RULES:
     brief = brief.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
 
     if (redis && redis.isOpen) {
-      await redis.set(cacheKey, brief, { EX: 900 });
+      await redis.set(cacheKey, brief, { EX: 600 });
     }
 
     return res.status(200).json({ brief, cached: false });

@@ -431,6 +431,17 @@ app.get('/api/messages', protect, teamChatAccess, async (req, res) => {
     if (!isDemo && req.user.role?.toLowerCase() !== 'admin' && req.user.chatJoinedAt) {
       query.createdAt = { $gte: req.user.chatJoinedAt };
     }
+    // Filter messages created after user's chatClearedAt (per-user clear)
+    if (!isDemo && req.user.chatClearedAt) {
+      const clearedAt = new Date(req.user.chatClearedAt);
+      if (query.createdAt) {
+        // Merge with existing createdAt filter (e.g., chatJoinedAt)
+        const existingGte = query.createdAt.$gte;
+        query.createdAt = { $gte: new Date(Math.max(existingGte.getTime(), clearedAt.getTime())) };
+      } else {
+        query.createdAt = { $gte: clearedAt };
+      }
+    }
     const messages = await Message.find(query)
       .populate('user', 'profilePhotoUrl role status isDemo email')
       .sort({ createdAt: -1 })
@@ -541,6 +552,25 @@ app.delete('/api/messages/:id', protect, teamChatAccess, async (req, res) => {
     return res.status(200).json({ success: true, deletedId: result.deletedId });
   } catch (error) {
     return res.status(500).json({ message: error.message });
+  }
+});
+
+// Per-user clear chat (like WhatsApp) - updates user's chatClearedAt timestamp
+app.patch('/api/chat/clear', protect, teamChatAccess, async (req, res) => {
+  try {
+    const isDemo = isDemoUser(req.user);
+    
+    // Update user's chatClearedAt to now
+    await User.findByIdAndUpdate(req.user._id, { chatClearedAt: new Date() });
+    if (isDemo) await markDemoSandboxModified(req.user);
+
+    res.status(200).json({ 
+      message: 'Chat cleared from your view',
+      clearedAt: new Date()
+    });
+  } catch (error) {
+    console.error('[clearChatPerUser] Error:', error);
+    res.status(500).json({ message: 'Failed to clear chat' });
   }
 });
 

@@ -93,7 +93,42 @@ const getMessages = async (req, res) => {
   }
 };
 
+const getTeamChatRoom = require('../utils/chatAccess').getTeamChatRoom;
+
+// @desc    Clear all chat messages (Admin only)
+// @route   DELETE /api/chat/clear
+// @access  Private/Admin
+const clearChat = async (req, res) => {
+  try {
+    const isDemo = isDemoUser(req.user);
+    
+    if (isDemo) {
+      await cleanupStaleDemoSandbox();
+    }
+
+    // Delete all messages for the workspace (demo or real)
+    const deleteResult = await Chat.deleteMany(getDemoDataFilter(req.user));
+    if (isDemo) await markDemoSandboxModified(req.user);
+
+    // Emit socket event to all connected clients in the workspace
+    const io = req.app.get('io');
+    const workspace = isDemo ? 'demo-workspace' : 'main-workspace';
+    if (io) {
+      io.to(workspace).emit('chatCleared');
+    }
+
+    res.status(200).json({ 
+      message: 'Chat history cleared successfully', 
+      deletedCount: deleteResult.deletedCount 
+    });
+  } catch (error) {
+    console.error('[clearChat] Error:', error);
+    res.status(500).json({ message: 'Failed to clear chat history' });
+  }
+};
+
 module.exports = {
   sendMessage,
-  getMessages
+  getMessages,
+  clearChat
 };

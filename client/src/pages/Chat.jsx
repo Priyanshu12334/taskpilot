@@ -11,7 +11,13 @@ import {
   mergeDemoChatMessages,
   deleteDemoChatMessage,
   DEMO_CHAT_STORAGE_KEY,
+  DEMO_DELETED_CHAT_STORAGE_KEY,
+  DEMO_CHAT_CLEARED_AT_KEY,
   markDemoModified,
+  seededDemoChatMessages,
+  readDemoChatClearedAt,
+  writeDemoChatClearedAt,
+  clearDemoChatClearedAt,
 } from '../utils/demoSession';
 import { toast } from '../utils/toast';
 import clsx from 'clsx';
@@ -118,6 +124,22 @@ export default function Chat() {
     cachedForUserKey = chatCacheUserKey;
   }
 
+  // Helper functions for chat cleared timestamp persistence
+  const getUserChatClearedAtKey = () => `chatClearedAt_${user?._id || 'anonymous'}`;
+  const readUserChatClearedAt = () => {
+    try {
+      const stored = localStorage.getItem(getUserChatClearedAtKey());
+      return stored ? parseInt(stored, 10) : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const writeUserChatClearedAt = (timestamp) => {
+    try {
+      localStorage.setItem(getUserChatClearedAtKey(), String(timestamp));
+    } catch { /* Storage may be unavailable. */ }
+  };
+
   const messageListRef = useRef(null);
   const deleteMessageTimerRef = useRef(null);
   const [selectedMessageId, setSelectedMessageId] = useState(null);
@@ -125,6 +147,8 @@ export default function Chat() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showClearChatConfirm, setShowClearChatConfirm] = useState(false);
+  const [clearingChat, setClearingChat] = useState(false);
   const [messages, setMessages] = useState(() => (isDemoChatUser ? readDemoChatMessages() : cachedMessages) || []);
   const [loadingMessages, setLoadingMessages] = useState(!cachedMessages);
   const [inputMessage, setInputMessage] = useState('');
@@ -150,8 +174,18 @@ export default function Chat() {
         const res = await api.get('/messages');
         if (!isEffectActive) return;
         const rawMessages = Array.isArray(res.data) ? res.data : [];
+        
+        // Get the cleared timestamp for filtering
+        const userClearedAt = isDemoChatUser ? readDemoChatClearedAt() : readUserChatClearedAt();
+        
         const history = rawMessages
           .filter(m => isDemoChatUser || m?.isDemo !== true)
+          // Filter out messages created before the cleared timestamp
+          .filter(m => {
+            if (!userClearedAt) return true;
+            const msgDate = new Date(m.createdAt || m.timestamp);
+            return msgDate && !Number.isNaN(msgDate.getTime()) && msgDate.getTime() > userClearedAt;
+          })
           .map(m => ({
             _id: m._id,
             clientMessageId: m.clientMessageId || m._id,
@@ -584,6 +618,34 @@ export default function Chat() {
     }
   };
 
+  const handleClearChat = async () => {
+    if (clearingChat) return;
+    setClearingChat(true);
+    const clearedAt = Date.now();
+    try {
+      await api.patch('/chat/clear');
+      toast.success('Chat cleared from your view');
+      if (isDemoChatUser) {
+        writeDemoChatMessages([]);
+        writeDemoChatClearedAt(clearedAt);
+        const demoData = readDemoData();
+        if (demoData) markDemoModified(demoData);
+      } else {
+        // For real users, backend updates user.chatClearedAt; we clear local cache
+        writeUserChatClearedAt(clearedAt);
+      }
+      setMessages([]);
+      cachedMessages = [];
+      cachedMessagesAt = Date.now();
+    } catch (error) {
+      console.error('Failed to clear chat:', error);
+      toast.error(error?.response?.data?.message || 'Failed to clear chat. Please try again.');
+    } finally {
+      setClearingChat(false);
+      setShowClearChatConfirm(false);
+    }
+  };
+
   const handleLogout = () => {
     if (isLoggingOut) return;
     setShowLogoutConfirm(true);
@@ -621,6 +683,52 @@ export default function Chat() {
         onCancel={() => setShowLogoutConfirm(false)}
         onConfirm={() => { setShowLogoutConfirm(false); performLogout(); }}
       />
+      
+      {/* Clear Chat Confirmation Modal */}
+      {showClearChatConfirm && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowClearChatConfirm(false); }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-chat-title"
+          aria-describedby="clear-chat-desc"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700/50 bg-slate-900 p-6 shadow-2xl">
+            <h2 id="clear-chat-title" className="text-lg font-bold text-white">
+              Clear chat from your view?
+            </h2>
+            <p id="clear-chat-desc" className="mt-2 text-sm text-slate-400">
+              This will remove all messages from your view only. Other team members will still see the chat history.
+            </p>
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setShowClearChatConfirm(false)}
+                disabled={clearingChat}
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-slate-800 px-4 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleClearChat}
+                disabled={clearingChat}
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {clearingChat ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
+                    <span>Clearing...</span>
+                  </>
+                ) : (
+                  'Clear Chat'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 min-h-0 flex flex-col pt-16 pb-0 sm:px-8 lg:px-10 sm:pt-4 sm:pb-3 relative z-10 sm:[margin-left:var(--taskpilot-sidebar-w,0px)]">
@@ -630,7 +738,19 @@ export default function Chat() {
               Team Chat
             </h2>
           </div>
-          <p className="text-slate-400 text-xs sm:text-sm font-medium hidden sm:block">Discuss tasks and share updates with your team.</p>
+          
+           {/* Clear Chat Button - Admin & Member */}
+           {(user?.role?.toLowerCase() === 'admin' || user?.role?.toLowerCase() === 'member') && (
+             <button
+               type="button"
+               onClick={() => setShowClearChatConfirm(true)}
+               disabled={clearingChat}
+               className="inline-flex h-8 items-center justify-center gap-1 sm:gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400 active:bg-red-500/15 active:text-red-400 transition disabled:opacity-50 disabled:cursor-not-allowed"
+             >
+               <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+               <span>Clear Chat</span>
+             </button>
+           )}
         </header>
 
         {chatNotice && (

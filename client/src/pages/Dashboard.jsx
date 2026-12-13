@@ -1986,7 +1986,7 @@ export default function Dashboard({ manageTasks = false }) {
       <div className="pointer-events-none fixed -bottom-32 -right-32 w-80 sm:w-[480px] h-80 sm:h-[480px] bg-emerald-500/10 rounded-full blur-3xl z-0" />
 
       {/* Main Content Area */}
-      <main ref={mainContentRef} onScroll={() => { if (workloadTooltip) setWorkloadTooltip(null); }} className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
+      <main ref={mainContentRef} onScroll={() => { if (workloadTooltip) setWorkloadTooltip(null); }} className={clsx("flex-1 sm:overflow-y-auto no-scrollbar min-h-screen sm:h-full pt-40 p-5 relative z-10 scroll-smooth overscroll-contain", isTasksPage ? "sm:pt-8 sm:px-8 lg:px-10" : "sm:pt-10 sm:p-14")} style={{ marginLeft: 'var(--taskpilot-sidebar-w, 0px)' }}>
         <header className={clsx("flex gap-4", manageTasks ? "flex-col sm:flex-row sm:items-start sm:justify-between" : "flex-col sm:flex-row sm:items-center sm:justify-between", isTasksPage ? "mb-6" : "mb-10")}>
           <div className="min-w-0">
             <h1 className={clsx("font-bold text-white mb-2", isTasksPage ? "text-xl sm:text-2xl" : "text-2xl")}>{manageTasks ? 'Manage Tasks' : isTasksPage ? 'Your Tasks' : <>Hi, <span className={getRoleDetails(user?.role).textClass}>{user?.name || 'User'}</span></>}</h1>
@@ -2985,8 +2985,8 @@ export default function Dashboard({ manageTasks = false }) {
                       aria-expanded={isExpanded}
                       data-expanded={isExpanded}
                       className={clsx(
-                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-all duration-200 border shadow-sm shadow-black/20 hover:bg-slate-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
-                        editingTask === task._id ? "overflow-visible" : "overflow-hidden",
+                        "rounded-xl p-3 sm:p-4 cursor-pointer transition-colors duration-150 border shadow-sm shadow-black/20 hover:bg-slate-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
+                        (editingTask === task._id || isExpanded) ? "overflow-visible will-change-transform" : "overflow-hidden",
                         editingTask === task._id && "relative z-[120]",
                         "bg-slate-800/35",
                         taskBorderColor,
@@ -3003,7 +3003,12 @@ export default function Dashboard({ manageTasks = false }) {
                             </div>
                           )}
                           {manageTasks && user?.role?.toLowerCase() === 'admin' ? (
-                            <>
+                            <form onSubmit={(e) => handleUpdateTask(e, task._id)} className="edit-task-container min-w-0 space-y-3 py-1" onClick={(e) => e.stopPropagation()}>
+                              {updateError && (
+                                <div className="bg-red-500/10 border border-red-500/20 text-red-400 px-3 py-2 rounded-lg text-xs">
+                                  {updateError}
+                                </div>
+                              )}
                               <input
                                 type="text"
                                 required
@@ -3014,9 +3019,12 @@ export default function Dashboard({ manageTasks = false }) {
                               <textarea
                                 value={editDescription}
                                 onChange={(e) => setEditDescription(e.target.value)}
-                                className="min-h-[76px] w-full min-w-0 box-border bg-slate-800 border border-slate-500/50 rounded-lg px-3 py-2 text-sm text-slate-200 outline-none resize-none overflow-y-auto"
+                                onClick={(e) => e.stopPropagation()}
+                                onWheel={(e) => e.stopPropagation()}
+                                onTouchMove={(e) => e.stopPropagation()}
+                                className="h-16 max-h-16 w-full min-w-0 box-border bg-slate-800 border border-slate-500/50 rounded-lg px-3 py-2 text-sm text-slate-200 outline-none resize-none overflow-y-auto overscroll-contain touch-pan-y"
                               />
-                            </>
+                            </form>
                           ) : (
                             <div className="pb-2">
                               <h3 className="text-sm font-semibold text-white break-words sm:text-md">{task.title}</h3>
@@ -3198,10 +3206,10 @@ export default function Dashboard({ manageTasks = false }) {
                           </div>
                         </div>
                         <div className={clsx(
-                          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+                          "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
                           isExpanded
-                            ? "grid-rows-[1fr]"
-                            : "grid-rows-[0fr]"
+                            ? "grid-rows-[1fr] opacity-100"
+                            : "grid-rows-[0fr] opacity-0"
                         )} aria-hidden={!isExpanded} inert={isExpanded ? undefined : ''}>
                           <div className="overflow-hidden min-w-0">
                             <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-3 text-xs sm:text-sm">

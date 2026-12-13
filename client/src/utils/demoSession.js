@@ -3,6 +3,7 @@ const MEMBER_ID = 'demo-member-local';
 const ROHIT_ID = 'demo-rohit-local';
 export const DEMO_CHAT_STORAGE_KEY = 'taskpilot_demo_messages';
 export const DEMO_DELETED_CHAT_STORAGE_KEY = 'taskpilot_demo_deleted_messages';
+export const DEMO_CHAT_CLEARED_AT_KEY = 'taskpilot_demo_chat_cleared_at';
 export const DEMO_CHAT_TTL_MS = 12 * 60 * 1000;
 export const DEMO_SEED_VERSION = 'v2_2027';
 const seedUsers = () => [
@@ -11,7 +12,7 @@ const seedUsers = () => [
   { _id: ROHIT_ID, name: 'Rohit Sharma', email: 'rohit@demo.com', role: 'simpleUser', status: 'pending', isApproved: false, isDemo: true, isDefaultDemo: true, canAccessChat: false },
 ];
 const isoDay = days => new Date(Date.now() + days * 86400000).toISOString();
-const seededDemoChatMessages = () => {
+export const seededDemoChatMessages = () => {
   const adminTime = isoDay(-1);
   const memberTime = isoDay(0);
   return [
@@ -131,12 +132,15 @@ export const readDemoChatMessages = () => {
   } catch { stored = []; }
   const now = Date.now();
   const deletedKeys = readDeletedDemoMessageKeys();
+  const clearedAt = readDemoChatClearedAt();
   const fresh = stored.filter(message => {
     if (isDemoMessageDeleted(message, deletedKeys)) return false;
     if (message?.isSeeded === true) return true;
     const raw = message?.createdAt || message?.timestamp;
     const date = raw ? new Date(raw) : null;
-    return Boolean(date && !Number.isNaN(date.getTime()) && now - date.getTime() <= DEMO_CHAT_TTL_MS);
+    if (!date || Number.isNaN(date.getTime()) || now - date.getTime() > DEMO_CHAT_TTL_MS) return false;
+    if (clearedAt && date.getTime() <= clearedAt) return false;
+    return true;
   });
   const seeded = seededDemoChatMessages().filter(message => !isDemoMessageDeleted(message, deletedKeys));
   const merged = mergeDemoChatMessages(seeded, fresh);
@@ -145,17 +149,42 @@ export const readDemoChatMessages = () => {
 };
 export const writeDemoChatMessages = messages => {
   const deletedKeys = readDeletedDemoMessageKeys();
+  const clearedAt = readDemoChatClearedAt();
   const fresh = (messages || []).filter(message => {
     if (isDemoMessageDeleted(message, deletedKeys)) return false;
     if (message?.isSeeded === true) return true;
     const date = new Date(message?.createdAt || message?.timestamp || '');
-    return !Number.isNaN(date.getTime()) && Date.now() - date.getTime() <= DEMO_CHAT_TTL_MS;
+    if (Number.isNaN(date.getTime()) || Date.now() - date.getTime() > DEMO_CHAT_TTL_MS) return false;
+    if (clearedAt && date.getTime() <= clearedAt) return false;
+    return true;
   });
   const seeded = seededDemoChatMessages().filter(message => !isDemoMessageDeleted(message, deletedKeys));
   const merged = mergeDemoChatMessages(seeded, fresh);
   localStorage.setItem(DEMO_CHAT_STORAGE_KEY, JSON.stringify(merged));
   return merged;
 };
+
+export const readDemoChatClearedAt = () => {
+  try {
+    const stored = sessionStorage.getItem(DEMO_CHAT_CLEARED_AT_KEY);
+    return stored ? parseInt(stored, 10) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeDemoChatClearedAt = (timestamp) => {
+  try {
+    sessionStorage.setItem(DEMO_CHAT_CLEARED_AT_KEY, String(timestamp));
+  } catch { /* Storage may be unavailable. */ }
+};
+
+export const clearDemoChatClearedAt = () => {
+  try {
+    sessionStorage.removeItem(DEMO_CHAT_CLEARED_AT_KEY);
+  } catch { /* Storage may be unavailable. */ }
+};
+
 const emitDemoSandboxReset = () => {
   if (typeof window !== 'undefined') window.setTimeout(() => window.dispatchEvent(new Event('demoSandboxReset')), 0);
 };

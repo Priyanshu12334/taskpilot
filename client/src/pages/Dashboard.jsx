@@ -1966,6 +1966,34 @@ export default function Dashboard({ manageTasks = false }) {
     }
   };
 
+  // AI Brief Renderer Component - SaaS-style bullets with clean pluralization
+  const AIBriefRenderer = ({ brief }) => {
+    if (!brief) return null;
+    
+    const lines = brief.split('\n').filter(line => line.trim());
+    
+    return (
+      <div className="space-y-2">
+        {lines.map((line, index) => {
+          const trimmed = line.trim();
+          // Match bullet lines starting with - or •
+          const bulletMatch = trimmed.match(/^[-•]\s*(.+)$/);
+          if (bulletMatch) {
+            const content = bulletMatch[1];
+            return (
+              <div key={index} className="flex items-start gap-2">
+                <span className="text-emerald-400 shrink-0 mt-0.5">•</span>
+                <span className="text-slate-200 leading-relaxed">{content}</span>
+              </div>
+            );
+          }
+          // Non-bullet lines (fallback)
+          return <div key={index} className="text-slate-200 leading-relaxed">{trimmed}</div>;
+        })}
+      </div>
+    );
+  };
+
   const handleRefreshYourTasks = async () => {
     if (isRefreshingYourTasks) return;
     setIsRefreshingYourTasks(true);
@@ -2071,11 +2099,9 @@ export default function Dashboard({ manageTasks = false }) {
                   </div>
                 ) : aiBriefError ? (
                   <p className="text-red-400">{aiBriefError}</p>
-                ) : aiBriefData ? (
-                  <div className="whitespace-pre-wrap leading-relaxed">
-                    {aiBriefData}
-                  </div>
-                ) : null}
+        ) : aiBriefData ? (
+          <AIBriefRenderer brief={aiBriefData} />
+        ) : null}
               </div>
               <button
                 type="button"
@@ -2160,12 +2186,12 @@ export default function Dashboard({ manageTasks = false }) {
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-amber-500">Pending Tasks</h4>
-                  <p className="text-xs text-slate-400">
-                    {urgentTasksCount > 0 
-                      ? <>You have <span className="text-amber-200 font-bold">{urgentTasksCount} task(s)</span> due tomorrow. Don't forget to check them!</>
-                      : <>You have <span className="text-amber-200 font-bold">{pendingCount} pending {pendingCount === 1 ? 'task' : 'tasks'}</span>. Keep up the great work!</>
-                    }
-                  </p>
+                    <p className="text-xs text-slate-400">
+                      {urgentTasksCount > 0 
+                        ? <>You have <span className="text-amber-200 font-bold">{urgentTasksCount} {urgentTasksCount === 1 ? 'task' : 'tasks'}</span> due tomorrow. Don't forget to check them!</>
+                        : <>You have <span className="text-amber-200 font-bold">{pendingCount} pending {pendingCount === 1 ? 'task' : 'tasks'}</span>. Keep up the great work!</>
+                      }
+                    </p>
                 </div>
               </div>
               <button 

@@ -827,15 +827,16 @@ const getAiBrief = async (req, res) => {
     });
 
     // Build accurate action sentence server-side for precision
+    const phrase = (count, status) => `${count} ${status} ${count === 1 ? 'task' : 'tasks'}`;
     let actionSentence = '';
     if (dueTodayOrOverdue > 0) {
-      actionSentence = `Prioritize your ${dueTodayOrOverdue} task(s) due today or overdue.`;
+      actionSentence = `Prioritize your ${phrase(dueTodayOrOverdue, 'overdue')} due today or overdue.`;
     } else if (myStats.pending > 0 && myStats.inProgress > 0) {
-      actionSentence = `Focus on your ${myStats.pending} pending and ${myStats.inProgress} in-progress task(s).`;
+      actionSentence = `Focus on your ${phrase(myStats.pending, 'pending')} and ${phrase(myStats.inProgress, 'in-progress')}.`;
     } else if (myStats.pending > 0) {
-      actionSentence = `Focus on starting your ${myStats.pending} pending task(s).`;
+      actionSentence = `Focus on starting your ${phrase(myStats.pending, 'pending')}.`;
     } else if (myStats.inProgress > 0) {
-      actionSentence = `Focus on completing your ${myStats.inProgress} in-progress task(s).`;
+      actionSentence = `Focus on completing your ${phrase(myStats.inProgress, 'in-progress')}.`;
     } else {
       actionSentence = 'All caught up!';
     }
@@ -855,8 +856,8 @@ const getAiBrief = async (req, res) => {
     const prompt = `User stats: ${myStats.total} total, ${myStats.completed} completed, ${myStats.inProgress} in progress, ${myStats.pending} pending, ${myStats.overdue} overdue
 
 Only talk about the user's own tasks. Do not mention the team. Use short, simple sentences and digits only (0, 1, 2). Format strictly as 3 bullet points:
-- You have <total> task(s).
-- Completed: <completed>, In progress: <inProgress>, Pending: <pending>, Overdue: <overdue>.
+- You have ${myStats.total} ${myStats.total === 1 ? 'task' : 'tasks'}.
+- Completed: ${myStats.completed}, In progress: ${myStats.inProgress}, Pending: ${myStats.pending}, Overdue: ${myStats.overdue}.
 - ${actionSentence}`;
 
     const result = await model.generateContent(prompt);
